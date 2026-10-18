@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+.vite/
+test-results/
+playwright-report/
+.tsbuildinfo
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/

@@ -1,0 +1,39 @@
+{
+  "name": "@systemviz/layout-elk",
+  "version": "0.1.0",
+  "description": "Eclipse Layout Kernel (elkjs) adapter for systemviz: layered layout with orthogonal routing, ports and hierarchy, run in a Web Worker. elkjs is an optional peer dependency (EPL-2.0) and is never bundled.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "files": ["dist", "LICENSE", "README.md"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-adapter.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check:pkg": "publint --pack npm && attw --pack . --profile esm-only"
+  },
+  "peerDependencies": {
+    "elkjs": "^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0",
+    "systemviz": "workspace:^"
+  },
+  "peerDependenciesMeta": {
+    "elkjs": { "optional": true }
+  },
+  "devDependencies": {
+    "elkjs": "^0.12.0",
+    "systemviz": "workspace:*"
+  },
+  "keywords": ["systemviz", "elk", "elkjs", "layout", "orthogonal"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cschrumm/system-visualizer-js.git",
+    "directory": "packages/layout-elk"
+  },
+  "publishConfig": { "access": "public" }
+}

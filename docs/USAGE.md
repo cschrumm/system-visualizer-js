@@ -1,0 +1,1188 @@
+# systemviz usage guide
+
+This guide describes everything the `systemviz` package and its adapter
+packages can do and how to use it. The [README](../README.md) is the short
+version; this document is the reference.
+
+Contents
+
+1. [Concepts](#1-concepts)
+2. [Installation](#2-installation)
+3. [Getting started](#3-getting-started)
+4. [The model](#4-the-model)
+5. [The DSL](#5-the-dsl)
+6. [The `SystemViz` object](#6-the-systemviz-object)
+7. [Layout](#7-layout)
+8. [Traffic](#8-traffic)
+9. [Structural events and the graph API](#9-structural-events-and-the-graph-api)
+10. [Primitives and operations](#10-primitives-and-operations)
+11. [Connecting live data](#11-connecting-live-data)
+12. [Renderers](#12-renderers)
+13. [The `<system-viz>` element](#13-the-system-viz-element)
+14. [Themes](#14-themes)
+15. [Extending systemviz](#15-extending-systemviz)
+16. [Adapter packages](#16-adapter-packages)
+17. [Headless use and testing](#17-headless-use-and-testing)
+18. [Bundles and entry points](#18-bundles-and-entry-points)
+19. [The FastAPI example](#19-the-fastapi-example)
+20. [Troubleshooting](#20-troubleshooting)
+
+---
+
+## 1. Concepts
+
+systemviz draws a software system as boxes on stacked planes and animates the
+traffic flowing through it. Four independent stages do the work:
+
+| Stage | Input | Output | Where |
+|---|---|---|---|
+| **Model** | JSON (or DSL text compiled to JSON) | a normalized, validated `SystemGraph` | `systemviz`, `systemviz/dsl` |
+| **Layout** | the graph plus layout options | a `PositionedScene`: nodes with `x, y, z` centers and sizes, groups, edge polylines, layer planes | `systemviz` |
+| **Traffic** | traversal and structural events | particles, node heat, primitive operations, replay | `systemviz` |
+| **Render** | the scene and the per-frame traffic state | WebGL (three.js) or SVG, in the browser or as a string in Node | `systemviz/three`, `systemviz/svg` |
+
+Vocabulary used throughout:
+
+- **Node**: a service, database, queue, client and so on. Every node has a
+  `kind` that decides its shape, size, color and behaviour.
+- **Edge**: a directed connection between two nodes with a `kind` such as
+  `call`, `publish` or `consume`. Edge kinds decide the particle look and which
+  primitive operation fires when a particle leaves or arrives.
+- **Group**: a container of nodes (and other groups) with its own layout
+  options. A **box** is a group that is drawn collapsed as a single node and can
+  be expanded for a drill-down.
+- **Layer**: a horizontal plane at elevation `z`. Edges that cross layers get a
+  vertical **riser**.
+- **Primitive**: a node kind with inner structure and runtime operations:
+  stack, queue, topic, tree and box.
+- **Traversal**: one message or request moving along an edge. Traversals are
+  what you push in from your application or receive from a stream.
+- **Structural event**: a change to the model (add a node, remove an edge,
+  expand a box) pushed over the same channel as traversals.
+
+---
+
+## 2. Installation
+
+```sh
+npm install systemviz three            # three is only needed for the WebGL renderer
+npm install @systemviz/layout-dagre @dagrejs/dagre   # optional: dagre engine (MIT)
+npm install @systemviz/layout-elk elkjs              # optional: ELK engine (elkjs is EPL-2.0, never bundled)
+npm install @systemviz/adapter-otel                  # optional: OpenTelemetry spans to traversals
+```
+
+Requirements:
+
+- `three` from `0.170` up to (not including) `0.190`, as an optional peer dependency.
+- Any modern browser with ES2022 modules. The SVG renderer and the whole
+  pipeline except `systemviz/three` also run in Node 22 or later.
+
+Without a bundler use the standalone bundle, which contains three.js and exposes
+the `SystemViz` global:
+
+```html
+<script src="https://unpkg.com/systemviz/dist/systemviz.iife.min.js"></script>
+```
+
+or the ESM browser bundle with an import map that resolves `three`:
+
+```html
+<script type="importmap">
+  { "imports": { "three": "https://unpkg.com/three@0.186.1/build/three.module.js",
+                 "three/addons/": "https://unpkg.com/three@0.186.1/examples/jsm/" } }
+</script>
+<script type="module">
+  import { createSystemViz, threeRenderer, parse } from 'https://unpkg.com/systemviz/dist/systemviz.browser.min.js';
+</script>
+```
+
+---
+
+## 3. Getting started
+
+### 3.1 With a bundler
+
+```js
+import { createSystemViz } from 'systemviz';
+import { threeRenderer } from 'systemviz/three';
+import { parse } from 'systemviz/dsl';
+
+const viz = createSystemViz(document.querySelector('#viz'), {
+  renderer: threeRenderer({ camera: 'orthographic', controls: true }),
+  theme: 'dark',
+  layout: { engine: 'layered', direction: 'RIGHT', routing: 'orthogonal' },
+});
+
+await viz.load(parse(`
+  layer services z=1
+  layer data z=0
+  client web "Web client" @services
+  service api "Orders API" @services
+  queue orders capacity=8 @services
+  service worker long-running @services
+  database db @data
+  web -> api
+  api -> orders : publish
+  orders -> worker : consume
+  worker -> db : write
+`));
+
+viz.traffic.emit({ from: 'web', to: 'api', kind: 'call', duration: 120 });
+const disconnect = viz.connect('/events');        // Server-Sent Events
+// ... later
+disconnect();
+viz.dispose();
+```
+
+`load()` accepts a JSON model object, a normalized model, or a `SystemGraph`.
+It does not accept DSL text: parse it first with `parse()` from `systemviz/dsl`.
+
+### 3.2 Without a bundler
+
+```html
+<div id="viz" style="height: 480px"></div>
+<script src="https://unpkg.com/systemviz/dist/systemviz.iife.min.js"></script>
+<script>
+  const viz = SystemViz.createSystemViz(document.getElementById('viz'), {
+    renderer: SystemViz.threeRenderer({ camera: 'perspective', controls: true }),
+  });
+  viz.load(SystemViz.parse('service api\nqueue jobs\napi -> jobs : publish'));
+</script>
+```
+
+Everything exported by `systemviz`, `systemviz/three`, `systemviz/dsl`,
+`systemviz/svg`, `systemviz/adapters` and `systemviz/element` is available on
+the `SystemViz` global.
+
+### 3.3 As a custom element
+
+```html
+<script type="module">import 'systemviz/element/define';</script>
+
+<system-viz renderer="three" camera="perspective" theme="dark" stream="/events" fit>
+  service api
+  queue jobs
+  api -> jobs : publish
+</system-viz>
+```
+
+See [section 13](#13-the-system-viz-element) for the attributes and events.
+
+---
+
+## 4. The model
+
+JSON is the canonical format. The DSL compiles to it, `viz.load()` consumes it,
+and `systemviz/schema.json` is a JSON Schema (draft 2020-12) for it.
+
+```json
+{
+  "version": 1,
+  "layers": [{ "id": "services", "z": 1 }, { "id": "data", "z": 0 }],
+  "nodes": [
+    { "id": "api", "kind": "service", "label": "Orders API", "layer": "services" },
+    { "id": "orders", "kind": "queue", "capacity": 8, "deadLetter": "orders-dlq", "layer": "services" },
+    { "id": "orders-dlq", "kind": "queue", "capacity": 4, "layer": "services" },
+    { "id": "db", "kind": "database", "layer": "data" }
+  ],
+  "edges": [
+    { "from": "api", "to": "orders", "kind": "publish" },
+    { "from": "orders", "to": "orders-dlq", "kind": "enqueue" },
+    { "from": "api", "to": "db", "kind": "write" }
+  ],
+  "groups": [
+    { "id": "checkout", "label": "Checkout", "children": ["api", "orders"],
+      "layout": { "direction": "RIGHT", "padding": 16 } }
+  ],
+  "styles": { "edge.publish": { "color": "#f59e0b", "dash": true } },
+  "layout": { "engine": "layered", "direction": "DOWN", "routing": "orthogonal" }
+}
+```
+
+Only `nodes` is required. Unknown properties on any element are kept and passed
+through to layouts, renderers and plugins.
+
+### 4.1 Layers
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | referenced by nodes and groups (`layer`) |
+| `z` | number | elevation ordinal; higher `z` is drawn higher. The world elevation is `z × layerGap` |
+| `label` | string | optional caption on the plane |
+
+If a node has no `layer`, it takes the layer of its group. A group without a
+layer takes the layer used by the majority of its children. When the model
+has no layers at all, one implicit layer is created.
+
+### 4.2 Nodes
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | required, unique across nodes and groups |
+| `kind` | string | a registered kind (defaults to `service`, or the `defaultKind` option) |
+| `label` | string | caption; defaults to the id |
+| `layer` | string | layer id |
+| `parent` | string | group id (alternative to listing the node in the group's `children`) |
+| `width`, `height`, `depth` | number | override the kind's size (world units) |
+| `x`, `y`, `pinned` | number, boolean | fixed center for the `manual` engine, or pinned in other engines |
+| `longRunning` | boolean | draws the node as a long-running process (pulse ring) |
+| `ports` | array | see [ports](#44-ports) |
+| `style` | object | per-node style, see [styles](#47-styles) |
+| `capacity`, `items`, `deadLetter`, `partitions`, `collapsed` | | primitive fields, see [section 10](#10-primitives-and-operations) |
+
+Built-in node kinds:
+
+| Kind | Shape | Notes |
+|---|---|---|
+| `service` | rounded box | default kind |
+| `database` | cylinder | |
+| `cache` | cylinder (smaller) | |
+| `client` | capsule | browsers, apps |
+| `external` | hexagon | third-party systems |
+| `gateway` | hexagon | |
+| `function` | small rounded box | serverless functions |
+| `storage` | box | object storage |
+| `queue` | bar with slots | primitive: `items`, `capacity`, `deadLetter` |
+| `topic` (alias `bus`) | long bar | primitive: `partitions`; fans out to subscribers |
+| `stack` | frame stack | primitive: `items`, `capacity` (visible frames, default 6) |
+| `tree` | rounded box with a tidy tree inside | primitive: `items` (nested or path strings), `collapsed` |
+| `box` | box | a collapsed group drawn as a node |
+| `generic` | box | fallback for unknown kinds in loose mode |
+
+### 4.3 Edges
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | optional; generated as `from->to` (made unique when needed) |
+| `from`, `to` | string | node or group ids. An edge may be written as `node.port` in the DSL; in JSON use `fromPort` / `toPort` |
+| `kind` | string | a registered edge kind, default `call` |
+| `label` | string | drawn near the middle of the edge |
+| `fromPort`, `toPort` | string | port ids on the endpoints |
+| `bidirectional` | boolean | double-headed; traversals in either direction travel the right way |
+| `weight` | number | hint for layout engines (heavier edges are straighter) |
+| `style` | object | per-edge style |
+
+Built-in edge kinds and the primitive operation they trigger:
+
+| Kind | Look | Operation |
+|---|---|---|
+| `call` | solid, arrow | none |
+| `reply` | dashed, faster particles | none (travels back along the call edge when no reply edge exists) |
+| `publish` | solid | `enqueue` on the **target** when the particle **arrives** |
+| `enqueue` | solid | same as `publish` |
+| `consume` | solid | `dequeue` on the **source** when the particle **spawns** |
+| `dequeue` | solid | same as `consume` |
+| `push` | solid | `push` on the target when the particle arrives |
+| `pop` | solid | `pop` on the source when the particle spawns |
+| `error` | dashed | none; particles use the error color |
+| `retry` | dashed, slower | none |
+| `read`, `write` | solid | none |
+| `stream` | solid, fastest | none |
+
+Self-loops (`from === to`) are routed as a small loop next to the node, which
+is how a retry on the same service is drawn.
+
+### 4.4 Ports
+
+Ports fix where an edge attaches to a node.
+
+```json
+{ "id": "gw", "kind": "gateway",
+  "ports": [{ "id": "public", "side": "left", "position": 0.3 }, "admin/left/0.7", "metrics"] }
+```
+
+A port is an object `{ id, side, position }` or a shorthand string `id`,
+`id/side` or `id/side/position`. `side` is `top`, `bottom`, `left` or `right`;
+`position` runs from 0 to 1 along that side. Edges reference ports with
+`fromPort` / `toPort` or, in the DSL, `gw.public -> api`.
+
+### 4.5 Groups and boxes
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | required |
+| `kind` | `group` or `box` | `box` is a group that starts collapsed |
+| `label` | string | header text |
+| `children` | string[] | node and group ids (nodes may instead name the group as their `parent`) |
+| `parent` | string | nesting is unlimited |
+| `collapsed` | boolean | when collapsed the group is a single node of kind `box`; edges to hidden children are lifted to the box |
+| `layout` | object | the same options as the top-level `layout`, applied inside this group (engine, direction, routing, gaps, padding) |
+| `layer` | string | layer id (children inherit it) |
+| `style` | object | fill, stroke, opacity |
+
+Expand or collapse at runtime with `viz.expand(id)`, `viz.collapse(id)`,
+`viz.toggle(id)` or the structural events `group.expand`, `group.collapse`,
+`group.toggle`. Traffic addressed to a hidden child is drawn to and from the
+box, and arriving particles heat the box.
+
+### 4.6 Layout options in the model
+
+The `layout` object and each group's `layout` take the options listed in
+[section 7](#7-layout). Options passed to `createSystemViz({ layout })` or
+`viz.relayout(options)` take precedence over the model's own.
+
+### 4.7 Styles
+
+`styles` maps a selector to properties. Selectors, from least to most specific:
+
+| Selector | Matches |
+|---|---|
+| `service`, `queue`, ... | every node of that kind |
+| `node.<kind>` | same, explicit |
+| `call`, `publish`, ... | every edge of that kind |
+| `edge.<kind>` | same, explicit |
+| `group`, `group.box` | groups, or only collapsed boxes |
+| `#id` | one element |
+
+A `style` object on the element itself overrides all selectors. Properties:
+
+| Property | Applies to | Meaning |
+|---|---|---|
+| `color` | nodes, edges, groups | base color; nodes blend heat on top of it |
+| `shape` | nodes | one of `box`, `rounded`, `cylinder`, `bar`, `sphere`, `plane`, `hexagon`, `capsule`, `frame` |
+| `opacity` | nodes, groups | 0 to 1 |
+| `dash` (or `dashed`) | edges | dashed line |
+| `width` | edges | line width |
+| `speed` | edges | particle speed multiplier |
+| `particleColor`, `particleSize` | edges | particle overrides |
+| `fill`, `stroke` | groups | box and header colors |
+
+Colors are CSS hex strings (`#f59e0b`) or named colors.
+
+### 4.8 Validation and normalization
+
+```js
+import { validateModel, normalizeModel, ModelError, schema } from 'systemviz';
+
+const { valid, errors } = validateModel(json);   // errors: [{ path, message }]
+const model = normalizeModel(json, { strict: true, defaultKind: 'service' });
+```
+
+- `validateModel` checks the JSON Schema and all references: edge endpoints,
+  parents, children, layers, ports, `deadLetter` targets, duplicate ids and
+  self-containing groups.
+- `normalizeModel` fills defaults (ids for edges, `version`, `kind`, a
+  `default` layer when none is declared, port shorthand). With `strict` (the
+  default) it throws a `ModelError` carrying `issues` when validation fails;
+  with `strict: false` the model is loaded best-effort. Unknown kinds are drawn
+  with the `generic` shape.
+- `schema` is the schema object; `systemviz/schema.json` is the same file for
+  editors and other languages (the FastAPI example validates its scene with it
+  in Python).
+
+---
+
+## 5. The DSL
+
+The DSL is a line-oriented text form of the model. One statement per line,
+`{ }` blocks for groups, and the usual comments.
+
+```
+# Comment, also // and /* ... */
+layer edge z=2 "Edge"
+layer services z=1
+layer data z=0
+layout engine=layered dir=right routing=orthogonal nodeGap=40 layerGap=160
+
+client web "Web client" @edge
+gateway gw ports=[public/left/0.3, admin/left/0.7] @edge
+service api "Orders API" @services
+queue orders capacity=8 dead-letter=orders-dlq @services
+queue orders-dlq capacity=4 @services
+topic events "order.events" partitions=3 @services
+stack frames capacity=5 @services
+tree config items=[app, app/db, app/db/pool, features/beta] @services
+service worker long-running @services
+database db "Postgres" @data
+
+box fulfillment "Fulfillment" dir=right @services {
+  worker -> frames : push
+  frames -> worker : pop
+  worker -> db : write
+}
+
+web -> gw
+gw.public -> api
+api -> orders : publish "new order"
+orders -> worker : consume
+orders -> orders-dlq : enqueue
+worker -> events : publish
+api <-> db : read
+api -> api : retry
+
+style publish color=#f59e0b dashed
+style edge.retry color=#eab308 dashed
+style #db color=#2563eb
+style group.box fill=#1e293b
+```
+
+### 5.1 Statements
+
+| Statement | Form |
+|---|---|
+| layer | `layer <id> [z=<n>] ["label"] [key=value ...]` |
+| node | `<kind> <id> ["label"] [key=value ...] [flag ...] [@layer]`. `node <id>` uses the default kind |
+| group / box | `group|box <id> ["label"] [engine=.. dir=.. routing=.. padding=..] [collapsed] [@layer] { ... }` |
+| edge | `<a> -> <b> [-> <c> ...] [: <kind>] ["label"] [key=value ...]`, also `<-` and `<->` |
+| style | `style <selector> key=value ...` with the selectors of [section 4.7](#47-styles) |
+| layout | `layout engine=.. dir=.. routing=.. strategy=.. nodeGap=.. rankGap=.. edgeGap=.. padding=.. layerGap=.. scale=..` |
+
+### 5.2 Values
+
+- Strings: `"quoted"` with `\"` and `\\` escapes, or bare identifiers.
+  Identifiers start with a letter, `_` or `$` and may contain letters, digits,
+  `_`, `$`, `.`, `-` and `/`.
+- Numbers and booleans: `capacity=8`, `pinned=true`.
+- Colors: `color=#f59e0b`.
+- Lists: `items=[a, b, "c d"]`.
+- Flags: a bare word such as `long-running` or `collapsed` becomes `true`.
+  Keys are converted to camelCase, so `dead-letter=x` sets `deadLetter`.
+- `@layer` at the end of a node or group statement sets its layer.
+- `#` starts a comment only when followed by a space, another `#` or `!`;
+  `#api` and `#f59e0b` are a selector and a color.
+
+### 5.3 Edges
+
+- A chain `a -> b -> c` creates two edges. `<-` reverses the direction and
+  `<->` sets `bidirectional: true`.
+- `: kind` names the edge kind. Without it the kind is `call`.
+- `gw.public -> api` attaches the edge to the port `public` of `gw`. Ids may
+  contain dots, so the port split only happens when the port exists.
+- Undeclared endpoints are created as services (or the `defaultKind`). With
+  `parse(text, { strict: true })` they are an error.
+- An edge written inside a `group { }` block pulls endpoints declared at the
+  top level into that group.
+
+### 5.4 Groups
+
+Nodes declared inside a block belong to the group and inherit its layer. Blocks
+nest. `box` is `group ... collapsed`. Layout attributes on the group line
+(`engine`, `dir`, `routing`, `nodeGap`, `rankGap`, `padding`, ...) become the
+group's `layout` object; `layout=<engine>` is accepted as an alias of `engine`.
+
+### 5.5 Primitive items
+
+- `queue`, `stack`: `items=[a, b]` pre-fills the structure.
+- `tree`: items are path strings (`items=[app, app/db, app/db/pool]`), which
+  the tree micro layout expands into nested nodes. Nested JSON objects
+  `{ id, label, children }` work as well.
+- `topic`: `partitions=3` draws three partition slots.
+
+### 5.6 API
+
+```js
+import { parse, stringify, tokenize, DslError } from 'systemviz/dsl';
+
+try {
+  const model = parse(text, { strict: false, defaultKind: 'service', registry });
+} catch (e) {
+  if (e instanceof DslError) console.log(e.line, e.column, e.message);
+}
+
+const text = stringify(viz.graph.toJSON());  // round-trips structure, not comments
+```
+
+`stringify` writes layers, layout, nodes (with ports and tree items in the
+shorthand forms), nested groups and edges. `parse(stringify(model))` normalizes
+to the same model. Custom statements are added with
+`registry.registerDslKeyword()` (see [section 15](#15-extending-systemviz)).
+
+---
+
+## 6. The `SystemViz` object
+
+`createSystemViz(container, options)` returns a `SystemViz`. `container` is the
+element to draw in, or `null` for headless use.
+
+### 6.1 Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `renderer` | SVG renderer | a renderer factory: `threeRenderer(opts)`, `svgRenderer(opts)` or your own |
+| `layout` | `{}` | layout options merged over the model's `layout` (see [section 7](#7-layout)) |
+| `theme` | `'light'` | `'light'`, `'dark'`, a registered theme id, or a partial theme object |
+| `traffic` | `{}` | traffic engine options (see [section 8.6](#86-options)) |
+| `transition` | `{ duration: 400 }` | milliseconds for animated position changes |
+| `clock` | `'raf'` | `'manual'` disables the animation loop; call `viz.tick(now)` yourself |
+| `autoLayout` | `true` | re-run the layout when the structure changes |
+| `registry` | a fresh default registry | share a registry with custom kinds, engines, sources |
+| `hooks` | `{}` | see below |
+| `plugins` | `true` | install interaction plugins registered on the registry |
+
+Hooks:
+
+| Hook | Called |
+|---|---|
+| `onBeforeLayout(graph, options)` | before every layout run |
+| `onAfterLayout(scene)` | after the scene was applied |
+| `onTraversal(ev)` | for every traversal; return `false` to drop it |
+| `onFrame(state, viz)` | every frame with the traffic state |
+| `colorizeNode(node, stats, theme)` | returns the color of a node (replaces the heat coloring) |
+
+### 6.2 Methods
+
+| Method | Returns | Description |
+|---|---|---|
+| `load(model)` | `Promise<scene>` | replace the model and lay it out |
+| `relayout(options?)` | `Promise<scene>` | merge options and run the layout again; a running layout is aborted |
+| `ready()` | `Promise<scene>` | resolves when no layout is pending |
+| `update(event)` | boolean | apply one structural event ([section 9](#9-structural-events-and-the-graph-api)) |
+| `update(graph => { ... })` | | run several graph mutations as one batch with one relayout |
+| `op(nodeId, op, ...args)` | result | run a primitive operation ([section 10](#10-primitives-and-operations)) |
+| `expand(id)`, `collapse(id)`, `toggle(id)` | | box drill-down |
+| `connect(source)` | disconnect function | attach an input source ([section 11](#11-connecting-live-data)) |
+| `tick(now?)` | traffic state | advance one frame manually |
+| `select(id)`, `hover(id)` | | set the selection or hover (renderers call these on click and pointer move) |
+| `fit()` | | fit the camera or viewBox to the scene |
+| `resize()` | | call after the container changed size |
+| `setTheme(theme)` | `Promise<scene>` | switch theme at runtime |
+| `toSVG()` | string | the current scene as SVG, whatever the renderer |
+| `dispose()` | | stop the clock, abort layouts, disconnect sources, free GPU resources |
+
+Properties: `viz.graph` (the `SystemGraph`), `viz.scene` (last
+`PositionedScene`), `viz.traffic` (the `TrafficEngine`), `viz.renderer`,
+`viz.registry`, `viz.theme`, `viz.selected`, `viz.hovered`, `viz.layoutOptions`
+and `viz.layers` (layer operations, [section 12.1](#121-threejs-renderer)).
+
+### 6.3 Events
+
+`viz.on(type, handler)` returns an unsubscribe function; `once` and `off` exist too.
+
+| Event | Payload | When |
+|---|---|---|
+| `layout` | scene | a layout was applied |
+| `change` | `{ type, id, structural }` | the graph changed |
+| `traversal` | traversal | a traversal was accepted |
+| `op` | `{ node, op, args, result }` | a primitive operation ran |
+| `frame` | traffic state | every tick |
+| `select`, `hover` | id or `null` | selection changed |
+| `connect`, `disconnect` | source | a source was attached or detached |
+| `error` | Error | a layout, source or event failed (invalid structural events never throw out of the loop) |
+
+---
+
+## 7. Layout
+
+Layout options use one vocabulary for all engines, including the dagre and ELK
+adapters:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `engine` | `layered` | `layered` (Sugiyama), `tree` (tidy tree), `grid`, `force`, `manual`, `dagre`, `elk` or a custom id |
+| `direction` | `DOWN` | main flow direction: `DOWN`, `RIGHT`, `UP`, `LEFT` (`dir` in the DSL) |
+| `routing` | `orthogonal` | `orthogonal` (axis-aligned with channels between ranks), `straight`, `polyline`, `elk` with the ELK adapter, or a custom router |
+| `strategy` | `joint` | `joint` lays all layers out together and splits by `z`, so nodes stay aligned across planes. `independent` lays each layer out on its own, centred |
+| `nodeGap` | 40 | gap between nodes in the same rank |
+| `rankGap` | 70 | gap between ranks |
+| `edgeGap` | 12 | gap between parallel edge segments |
+| `padding` | 24 | inner padding of groups and layers |
+| `layerGap` | 160 | vertical distance between layer planes |
+| `scale` | 1 | multiplier applied to the final scene |
+| `headerHeight` | 22 | space reserved for a group label |
+| `seed` | | seed for the force engine |
+| `columns` | | grid engine |
+| `iterations` | 12 | force and ordering iterations |
+| `compact` | | layered: pull nodes towards their successors |
+| `engineOptions` | | passed through to adapters untouched |
+
+The pipeline is:
+
+1. **Sizes**: each node gets the size of its kind, or the size computed by its
+   micro layout (queues grow with their items, trees with their depth).
+2. **Compound layout**: groups are laid out bottom-up. Children first, then the
+   container is sized with padding and a header, then the parent level treats
+   the container as one node. Collapsed boxes are single nodes and edges into
+   hidden children are lifted to the box (`modelFrom` / `modelTo` keep the
+   original endpoints).
+3. **Layers**: with the `joint` strategy the whole graph is laid out once and
+   every node gets `z = layer.z × layerGap`. With `independent` every layer is
+   laid out separately.
+4. **Routing**: edges inside a plane use the router. The orthogonal router
+   uses the channel between ranks, offsets parallel edges, respects ports
+   with short stubs and draws self-loops. Edges across layers get a vertical
+   riser between the planes.
+5. **Post-processors** registered on the registry may rewrite the scene
+   (bundling, nudging, alignment).
+6. **Scale**.
+
+The whole pipeline is async and honours an `AbortSignal`, so engines can run in
+Web Workers. `viz.relayout()` aborts a superseded run; the previous scene stays
+on screen until the new one is ready.
+
+Engines can also be called directly:
+
+```js
+import { runLayout, layeredLayout, SystemGraph, createRegistry, lightTheme } from 'systemviz';
+
+const graph = new SystemGraph().replace(model);
+const scene = await runLayout(graph, { registry: createRegistry(), theme: lightTheme, options: { direction: 'RIGHT' } });
+scene.nodes.forEach((n) => console.log(n.id, n.x, n.y, n.z));
+```
+
+A `PositionedScene` has `nodes`, `groups`, `edges` (each with `points` in 3D),
+`layers`, `bounds`, `options`, `revision` and `nodeById` / `groupById` /
+`edgeById` maps.
+
+---
+
+## 8. Traffic
+
+### 8.1 Traversals
+
+A traversal is one request or message moving along an edge:
+
+```js
+viz.traffic.emit({
+  from: 'api', to: 'orders',  // node ids (a group id works for collapsed boxes)
+  kind: 'publish',            // picks the edge when several connect the same pair; also the particle look
+  edge: 'api->orders',        // optional explicit edge id instead of from/to/kind
+  status: 'ok',               // 'ok' | 'error' | any string; 'error' colors the particle and counts as an error
+  duration: 120,              // ms; drives particle speed (clamped between minTravel and maxTravel)
+  size: 2048,                 // bytes; drives particle size (log scale)
+  payload: 'order-1',         // item carried into a queue or stack
+  traceId: 't1',              // correlates particles of one trace
+  ts: Date.now(),             // epoch ms; defaults to now
+  color: '#fff',              // explicit particle color
+  attrs: {},                  // anything else
+});
+viz.traffic.emit([ev1, ev2]); // arrays are fine
+```
+
+What a traversal does:
+
+- A particle spawns on the matching edge and travels for `duration` ms,
+  clamped so slow calls do not crawl and fast ones stay visible.
+- When no edge matches, the reverse direction is tried (a `reply` travels
+  back along the call edge, and any traversal on a `bidirectional` edge
+  travels the right way). Otherwise an `unroutable` event fires, or an edge
+  is created when `autoEdges` is on.
+- The edge kind's operation fires: `publish` / `enqueue` enqueue the payload
+  into the target queue on arrival, `consume` / `dequeue` dequeue from the
+  source on departure, `push` / `pop` drive stacks. Topics fan out one
+  traversal per outgoing edge.
+- The target's heat and request rate increase; `status: 'error'` also raises
+  its error ratio. Heat decays at `heatDecay` per second and tints the node
+  from its base color towards the theme's `heat.hot` and `heat.error` colors.
+
+### 8.2 Modes
+
+- **Event mode** draws one particle per traversal. It is exact and right for
+  up to a few hundred events per second.
+- **Rate mode** draws a steady particle density per edge proportional to its
+  throughput, in the style of Netflix Vizceral. Use it for metrics-driven
+  pictures or when traffic is too dense to animate individually.
+
+```js
+viz.traffic.setMode('event' | 'rate' | 'auto');   // default auto
+viz.traffic.setRate('api->orders', 25, { errorRatio: 0.05 });  // metrics driven
+```
+
+In `auto` mode the engine switches to rate mode when the incoming rate exceeds
+`autoThreshold` events per second (default 150) and back when it drops below
+`autoThreshold × autoHysteresis`. Calling `setRate` with a positive rate also
+switches to rate mode. Live particles are capped at `maxParticles`.
+
+### 8.3 Replay
+
+Every traversal is kept in a ring buffer of `logSize` entries (default 20000).
+
+```js
+viz.traffic.replay({ from: Date.now() - 30000, speed: 4 });
+viz.traffic.pause(); viz.traffic.play(); viz.traffic.setSpeed(2);
+viz.traffic.seek(ts);
+viz.traffic.live();                    // back to live traffic
+const { mode, playing, speed, time, start, end } = viz.traffic.timeline;
+```
+
+While replaying, new live traversals are still logged but not drawn.
+Structural events are applied immediately in both modes.
+
+### 8.4 Statistics
+
+```js
+const stats = viz.traffic.statsFor('api');     // { heat, errorHeat, rate, errorRatio, count, errors, inflight, lastTs }
+viz.traffic.nodeStats; viz.traffic.edgeStats; // Maps by id
+viz.traffic.state();                           // the full per-frame state
+```
+
+The per-frame state passed to `onFrame`, the `frame` event and renderers
+contains `now`, `dt`, `particles`, `nodeStats`, `edgeStats`, `mode`,
+`eventsPerSecond` and `timeline`.
+
+### 8.5 Engine events
+
+`viz.traffic.on(type, fn)` with `structural`, `op`, `traversal`, `spawn`,
+`arrive`, `unroutable`, `frame` and `mode`.
+
+### 8.6 Options
+
+Passed as `createSystemViz(el, { traffic: { ... } })`:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `mode` | `auto` | `auto`, `event`, `rate` |
+| `maxParticles` | 5000 | cap on live particles |
+| `minTravel`, `maxTravel`, `defaultTravel` | 350, 1500, 700 | travel time clamps in ms |
+| `heatDecay` | 1 | per second |
+| `autoThreshold`, `autoHysteresis` | 150, 0.6 | auto mode switching |
+| `logSize` | 20000 | replay buffer |
+| `autoEdges` | false | create edges for unroutable traversals |
+| `sizeScale(size)` | log scale | particle size from payload size |
+| `seed` | 7 | deterministic randomness for rate mode |
+
+---
+
+## 9. Structural events and the graph API
+
+Structural events change the model while the visualization runs. They travel
+on the same channel as traversals (`viz.traffic.emit`, `viz.connect` sources)
+or go straight to `viz.update(event)`:
+
+| Event | Shape |
+|---|---|
+| `node.add` | `{ type, node: { id, kind, layer?, parent?, ... } }` |
+| `node.update` | `{ type, id, patch }` |
+| `node.remove` | `{ type, id }` (incident edges are removed too) |
+| `edge.add` | `{ type, edge: { from, to, kind?, id? } }` |
+| `edge.update` | `{ type, id, patch }` |
+| `edge.remove` | `{ type, id }` |
+| `group.add` | `{ type, group: { id, children?, layout?, collapsed? } }` |
+| `group.update` | `{ type, id, patch }` |
+| `group.remove` | `{ type, id, dissolve?: boolean }` (`dissolve` defaults to true and moves the children to the parent; `dissolve: false` removes them) |
+| `group.expand`, `group.collapse`, `group.toggle` | `{ type, id }` |
+| `layer.add` | `{ type, layer: { id, z } }` |
+| `layer.remove` | `{ type, id }` (its elements move to the lowest remaining layer) |
+| `model.replace` | `{ type, model }` |
+| `primitive.op` | `{ type, id, op, args }` |
+
+Structural changes schedule one relayout per microtask, so a batch of events
+costs one layout. Item changes (push, enqueue, tree insert) are not structural
+and only refresh the micro layouts in place.
+
+`viz.graph` is a `SystemGraph` you can also mutate directly:
+
+```js
+viz.update((g) => {
+  g.addLayer({ id: 'cache', z: 1 });
+  g.addNode({ id: 'redis', kind: 'cache', layer: 'cache' });
+  g.addEdge({ from: 'api', to: 'redis', kind: 'read' });
+  g.setParent('redis', 'stores');
+});
+viz.graph.getNode('api'); viz.graph.edgesOf('api'); viz.graph.findEdge('api', 'redis', 'read');
+viz.graph.childrenOf('stores'); viz.graph.descendantsOf('stores'); viz.graph.ancestorsOf('redis');
+viz.graph.layerOf('redis'); viz.graph.collapsedAncestor('worker'); viz.graph.visibleId('worker');
+viz.graph.toJSON(); viz.graph.clone();
+```
+
+The graph emits `change` events with `structural: true | false`.
+
+---
+
+## 10. Primitives and operations
+
+| Primitive | Fields | Operations |
+|---|---|---|
+| `stack` | `items`, `capacity` (visible frames, default 6) | `push(item)`, `pop()`, `peek()`, `clear()` |
+| `queue` | `items`, `capacity`, `deadLetter` | `enqueue(item)`, `dequeue()`, `peek()`, `clear()` |
+| `topic` / `bus` | `partitions` | `publish(item)` (fans out), `enqueue` (alias), `dequeue` (no-op) |
+| `tree` | `items` (nested `{ id, label, children }` or path strings), `collapsed` | `insert(item, parentId?)`, `remove(id)`, `expand(id)`, `collapse(id)`, `toggle(id)` |
+| `box` | `children` | `viz.expand / collapse / toggle` |
+
+```js
+viz.op('frames', 'push', 'parse');
+viz.op('orders', 'enqueue', { id: 'm1', label: 'order 1' });
+viz.op('events', 'publish', 'e1');
+viz.op('config', 'insert', 'pool', 'app/db');   // path mode: adds "app/db/pool"
+viz.op('config', 'remove', 'app/db');           // removes the subtree
+```
+
+Items can be any value; strings become `{ id, label }`. Behaviour worth knowing:
+
+- A full queue reports an overflow instead of growing. When the queue has a
+  `deadLetter` node, the item is sent there as an `error` traversal along the
+  edge between them (or enqueued directly when there is no edge). The FastAPI
+  example shows this during its surge phase.
+- Queues and stacks draw up to 12 slots and show a `+n` badge beyond that.
+- A topic's `publish` emits one `consume` traversal per outgoing edge, so the
+  server only has to send the publish.
+- Tree `insert` under a path-string parent keeps the items as paths; under an
+  object parent it nests. `remove` deletes the item and its subtree.
+- Every operation is also available as a stream event:
+  `{ "type": "primitive.op", "id": "orders-dlq", "op": "clear" }`.
+
+---
+
+## 11. Connecting live data
+
+`viz.connect(source)` returns a function that disconnects. Accepted forms:
+
+| Form | Example |
+|---|---|
+| SSE URL | `viz.connect('/events')` (any `http(s)://` or relative URL) |
+| WebSocket URL | `viz.connect('wss://host/ws')` |
+| spec object | `viz.connect({ type: 'poll', url: '/api/events', interval: 1000 })` |
+| async iterable or iterable | `viz.connect(eventGenerator())` |
+| function | `viz.connect((sink) => { const t = setInterval(() => sink.emit(...), 100); return () => clearInterval(t); })` |
+| `Source` object | `{ start(sink) { ...; return stop } }` |
+
+Messages are JSON: one event, an array of events, or `{ "events": [...] }`.
+Traversals (objects with `from` and `to`) go to the traffic engine, objects
+with a `type` go to `viz.update()`, and `primitive.op` goes to `viz.op()`.
+Malformed events surface as `error` events on the viz.
+
+Built-in sources (also exported from `systemviz/adapters`):
+
+| Source | Options |
+|---|---|
+| `sseSource(url, opts)` | `parse`, `withCredentials`, `eventName` (default `message`), `EventSource` (injected class) |
+| `websocketSource(url, opts)` | `parse`, `protocols`, `reconnect`, `reconnectDelay` (1000 ms), `onOpen(ws)`, `WebSocket` |
+| `pollSource(url, opts)` | `interval` (1000 ms), `cursor` (default true: appends `?since=<last ts>`), `cursorParam`, `headers`, `parse`, `fetch` |
+| `iterableSource(iterable)` | any sync or async iterable of events |
+| `functionSource(fn)` | `fn(sink)` returning a stop function |
+| `timerSource(produce, interval)` | calls `produce()` every interval and emits what it returns |
+
+Spec objects use the same names: `{ type: 'sse' | 'websocket' | 'poll' | 'iterable' | 'function' | 'timer', ... }`.
+Custom types come from `registry.registerSource(type, factory)`. `parseMessage`
+and `dispatch` are exported for custom transports.
+
+---
+
+## 12. Renderers
+
+A renderer is a factory `(ctx) => instance`. The default is the SVG renderer;
+pass `renderer: threeRenderer()` for WebGL.
+
+### 12.1 three.js renderer
+
+```js
+import { threeRenderer } from 'systemviz/three';
+const viz = createSystemViz(el, { renderer: threeRenderer({ camera: 'perspective', controls: true, labels: 'sprite' }) });
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `camera` | `orthographic` | `orthographic` (top view) or `perspective` |
+| `controls` | false | `true` loads OrbitControls from `three/addons` lazily; or pass a controls class |
+| `labels` | `sprite` | `sprite` (canvas sprites), `none`, or `(node, theme) => Object3D` for troika or HTML labels |
+| `layerPlanes` | true | draw translucent planes per layer |
+| `arrows` | true | arrow heads |
+| `shadows` | false | |
+| `pixelRatio`, `antialias`, `alpha` | | WebGL renderer settings |
+| `interactive` | true | picking: click selects, pointer move hovers |
+| `maxParticles` | 5000 | instanced particle pool |
+| `autoFit` | true | fit the camera after every layout |
+| `transition` | 400 | ms for animated moves |
+| `createRenderer(canvas)` | WebGLRenderer | inject a renderer, for example a WebGPURenderer. No custom shaders are used |
+
+Nodes are drawn with one `InstancedMesh` per shape, edges as merged line
+geometry, particles as one instanced mesh, items (frames, slots, tree nodes)
+as small instanced boxes. Selection highlights the node with the theme's
+`selection` color.
+
+Layer operations (also on `viz.layers`):
+
+```js
+viz.layers.explode(2);      // multiply the vertical distance between planes
+viz.layers.stack();         // normal stacking
+viz.layers.collapse();      // all layers flattened to one plane
+viz.layers.isolate('data'); // hide the other layers (null to show all)
+viz.layers.fade('edge', 0.2);
+viz.layers.reset();
+viz.renderer.setCamera('perspective');
+```
+
+### 12.2 SVG renderer
+
+```js
+import { svgRenderer, renderToString, describeScene } from 'systemviz/svg';
+const viz = createSystemViz(el, { renderer: svgRenderer({ layerMode: 'oblique' }) });
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `layerMode` | `auto` | `flat` (ignore z), `stack` (planes as rows, highest layer on top), `oblique` (2.5D shear); `auto` is `stack` for more than one layer |
+| `layerGap` | 60 | gap between rows in stack mode |
+| `oblique` | `{ x: 0.35, y: -0.5 }` | shift per world unit of z in oblique mode |
+| `labels`, `arrows`, `layerPlanes` | true | toggles |
+| `padding` | | viewBox padding |
+| `interactive` | true | nodes get `tabindex` and `role="button"`; click selects |
+| `transition` | 400 | CSS transition for moves |
+| `title`, `className` | | `<title>` text and root class |
+
+The live SVG renderer updates elements in place (ids are stable), pools
+particle elements, fills nodes with their heat color and exposes `toString()`.
+Every node has `<title>` accessibility text and the root has a `<desc>` built
+by `describeScene(scene)`. `renderToString(scene, { theme, ...options })`
+produces the same markup without a DOM, which is what `viz.toSVG()` uses when
+the renderer is three.js.
+
+### 12.3 Writing a renderer
+
+```js
+function myRenderer(options) {
+  return (ctx) => ({            // ctx: { container, viz, theme, registry }
+    id: 'mine',
+    setScene(scene, { animate }) { /* positions changed */ },
+    frame(state) { /* particles, nodeStats, edgeStats per frame */ },
+    dispose() {},
+    // optional: resize, fit, select(id), setTheme(theme), setLayerMode(mode, opts), isolateLayer(id), fadeLayer(id, opacity), toString()
+  });
+}
+```
+
+Renderers never touch the model; they only read scenes and frame states.
+
+---
+
+## 13. The `<system-viz>` element
+
+```html
+<script type="module">import 'systemviz/element/define';</script>
+<system-viz src="/model.json" stream="/events" renderer="three" camera="perspective" theme="dark"
+            layout="engine=layered dir=right" fit></system-viz>
+```
+
+| Attribute | Meaning |
+|---|---|
+| `src` | URL of a JSON or DSL model (JSON by `.json` extension, content type or a leading `{`) |
+| `dsl` | inline DSL text; otherwise the element's text content is parsed as DSL |
+| `stream` | SSE or WebSocket URL passed to `viz.connect()` |
+| `renderer` | `svg` (default) or `three` (loads `systemviz/three` lazily) |
+| `camera` | `orthographic` or `perspective` for the three.js renderer |
+| `theme` | theme id |
+| `layout` | JSON (`{"engine":"tree"}`) or `key=value` pairs |
+| `fit` | fit after loading |
+
+Changing `stream`, `theme` or `layout` updates the running visualization;
+changing the other attributes rebuilds it. The element bubbles `ready`
+(`detail.viz`), `layout` (`detail.scene`), `select` (`detail.id`) and `error`
+(`detail.error`). `element.viz` is the `SystemViz`, `element.loaded` resolves
+after initialisation and `element.load(modelOrDsl)` replaces the model.
+
+`import { defineElement, SystemVizElement } from 'systemviz/element'` registers
+the class under a tag of your choice without side effects.
+
+---
+
+## 14. Themes
+
+```js
+import { lightTheme, darkTheme } from 'systemviz';
+createSystemViz(el, { theme: 'dark' });
+createSystemViz(el, { theme: { ...darkTheme, id: 'brand', kinds: { ...darkTheme.kinds, service: '#0ea5e9' } } });
+viz.setTheme('light');
+registry.registerTheme({ ...lightTheme, id: 'print', background: '#fff' });
+```
+
+A theme has `id`, `background`, `text`, `muted`, `layer` and `group` (`fill`,
+`stroke`, `opacity`), `edge` (`color`, `width`, `opacity`), `particle`
+(`color`, `size`), `heat` (`hot`, `error`, `scale`), `item` (`fill`,
+`stroke`), `selection`, `kinds` (base color per node kind), `edgeKinds` and an
+optional `font`. Partial objects are merged over the light theme.
+
+---
+
+## 15. Extending systemviz
+
+All extension points live on a `Registry`. Registrations throw on duplicate
+ids unless `{ override: true }` is passed, so plugins cannot clobber each other
+silently.
+
+```js
+import { createRegistry, createSystemViz } from 'systemviz';
+const registry = createRegistry();            // with all built-ins; { defaults: false } for an empty one
+const viz = createSystemViz(el, { registry });
+```
+
+| Extension | Call | Contract |
+|---|---|---|
+| Node kind | `registerKind({ kind, shape, width, height, depth, color, aliases })` | shapes: `box`, `rounded`, `cylinder`, `bar`, `sphere`, `plane`, `hexagon`, `capsule`, `frame` |
+| Primitive | `registerPrimitive({ kind, schema, defaults, layout, ops })` | `layout(node, ctx)` returns `{ width, height, depth, items, meta }`; `ops[name](node, ...args)` mutates the node and returns a result (`{ overflow, deadLetter }` and `{ fanout, item }` are understood by the viz) |
+| Edge kind | `registerEdgeKind({ kind, color, dash, arrow, width, speed, op, opAt, opTarget })` | `op` is the primitive operation to fire, `opAt` is `spawn` or `arrive`, `opTarget` is `from` or `to` |
+| Layout engine | `registerLayout({ id, layout(graph, options, signal), capabilities })` | returns `{ nodes: Map<id, Rect>, edges?, ranks?, rankBands?, width, height }`; coordinates are centers |
+| Router | `registerRouter({ id, route(req) })` | returns a 2D polyline from the source to the target rectangle |
+| Post-processor | `registerPostProcessor({ id, process(scene, ctx) })` | may mutate or return a new scene |
+| Theme | `registerTheme(theme)` | |
+| Source | `registerSource(type, (sink, spec) => stop)` | used by `viz.connect({ type, ... })` |
+| DSL keyword | `registerDslKeyword(word, ({ args, attrs, model, scope, line, declare }) => void)` | push elements into `model` and call `declare(id)` for ids that edges may reference |
+| Plugin | `registerPlugin({ id, install(viz) })` | runs for every viz created with the registry; return a disposer |
+
+A custom primitive end to end:
+
+```js
+registry.registerPrimitive({
+  kind: 'ring',
+  shape: 'rounded', width: 120, height: 60, depth: 20,
+  defaults: { capacity: 4 },
+  layout: (node) => ({ width: 120, height: 60, depth: 20, items: (node.items ?? []).map((it, i) => ({ id: it.id, label: it.label, x: i * 24 - 36, y: 0, width: 20, height: 20 })) }),
+  ops: { add(node, item) { node.items = [...(node.items ?? []), item].slice(-node.capacity); return { added: item }; } },
+});
+registry.registerEdgeKind({ kind: 'ring-add', arrow: true, op: 'add', opAt: 'arrive', opTarget: 'to' });
+registry.registerDslKeyword('ring', ({ args, attrs, model, scope, declare }) => {
+  model.nodes.push({ id: args[0], kind: 'ring', layer: scope.layer, parent: scope.group, ...attrs });
+  declare(args[0]);
+});
+```
+
+Then `ring buffer capacity=4` in the DSL and `viz.op('buffer', 'add', 'x')` work
+like the built-ins.
+
+---
+
+## 16. Adapter packages
+
+### 16.1 `@systemviz/layout-dagre`
+
+```js
+import { registerDagre, dagreLayout } from '@systemviz/layout-dagre';
+registerDagre(registry, { ranker: 'network-simplex', align: 'UL' });   // engine id "dagre"
+const viz = createSystemViz(el, { registry, layout: { engine: 'dagre', direction: 'RIGHT' } });
+```
+
+Translates the shared vocabulary to dagre (`rankdir`, `nodesep`, `ranksep`,
+`edgesep`), collapses parallel edges before layout (dagre can throw on three or
+more) and returns ranks so the orthogonal router can use channels. Peer
+dependency `@dagrejs/dagre` (MIT).
+
+### 16.2 `@systemviz/layout-elk`
+
+```js
+import { registerElk, elkLayout, elkRouter } from '@systemviz/layout-elk';
+registerElk(registry, { workerUrl: new URL('elkjs/lib/elk-worker.min.js', import.meta.url) });
+const viz = createSystemViz(el, { registry, layout: { engine: 'elk', routing: 'elk' } });
+```
+
+Options: `elk` (an existing instance), `workerUrl` or `workerFactory` (run ELK
+in a real Web Worker), `loader` (custom import), `algorithm` (default
+`layered`) and `layoutOptions` (raw ELK options, highest precedence). The
+`elk` router uses ELK's own edge sections instead of re-routing; cross-container
+edges fall back to the straight router. `elkjs` is loaded lazily and only when
+the engine runs. It is an optional peer dependency under the EPL-2.0 and is
+never bundled; see the package README for the license notice.
+
+### 16.3 `@systemviz/adapter-otel`
+
+```js
+import { spansToTraversals, otelSource, modelFromSpans, flattenSpans } from '@systemviz/adapter-otel';
+
+viz.traffic.emit(spansToTraversals(otlpJson, { aliases: { 'orders-api': 'api' } }));
+viz.connect(otelSource(sseSource('/otlp')));                 // convert on the way in
+await viz.load(modelFromSpans(otlpJson));                    // bootstrap a diagram from traces
+```
+
+Span kinds map to traversals following the OpenTelemetry messaging
+conventions: `CLIENT` spans become `call` from the service to its peer
+(`peer.service`, `server.address`, `net.peer.name`, `db.system`, `db.name` or
+`rpc.service`; database clients become `read`), `SERVER` spans
+become `call` from the parent's service, `PRODUCER` spans become `publish` to
+the messaging destination and `CONSUMER` spans become `consume` from it with
+the queue dwell time in `attrs.queueDwell`. Input is OTLP JSON
+(`resourceSpans[].scopeSpans[].spans[]`) or flat spans. Map options:
+`serviceOf`, `peerOf`, `destinationOf`, `aliases`, `includeInternal`.
+
+---
+
+## 17. Headless use and testing
+
+Everything but the WebGL renderer runs in Node:
+
+```js
+import { createSystemViz } from 'systemviz';
+import { renderToString } from 'systemviz/svg';
+
+const viz = createSystemViz(null, { clock: 'manual' });
+const scene = await viz.load(model);
+viz.traffic.emit({ from: 'api', to: 'orders', kind: 'publish', payload: 'm1' });
+viz.tick(0); viz.tick(16); viz.tick(32);          // drive the clock yourself
+console.log(viz.traffic.statsFor('orders'), viz.graph.getNode('orders').items);
+writeFileSync('diagram.svg', renderToString(scene, { theme: viz.theme, layerMode: 'oblique' }));
+```
+
+With `clock: 'manual'` nothing moves until you call `viz.tick(now)`, which is
+how the test suites step time deterministically. The three.js renderer accepts
+`createRenderer` to inject a fake renderer for tests that need its scene graph
+without WebGL.
+
+---
+
+## 18. Bundles and entry points
+
+| Import | Contents | Needs `three` |
+|---|---|---|
+| `systemviz` | model, graph, layouts, primitives, traffic engine, SVG renderer, adapters, themes, utilities | no |
+| `systemviz/three` | three.js renderer | yes |
+| `systemviz/svg` | SVG renderer, `renderToString`, `describeScene`, `shapePath`, `makeProjection` | no |
+| `systemviz/dsl` | `parse`, `stringify`, `tokenize`, `treePaths`, `DslError` | no |
+| `systemviz/element` | `SystemVizElement`, `defineElement` (no side effects) | optional |
+| `systemviz/element/define` | registers `<system-viz>` (side effect) | optional |
+| `systemviz/adapters` | sources and `createSource`, `parseMessage`, `dispatch` | no |
+| `systemviz/schema.json` | JSON Schema of the model | no |
+
+Files in `dist/`:
+
+- unbundled ES modules mirroring `src/` with `.d.ts` declarations and source
+  maps, for bundlers (tree-shakeable, `sideEffects` limited to the element
+  define entry);
+- `systemviz.browser[.min].js`: one ESM file with `three` left as a bare import
+  for import maps;
+- `systemviz.iife[.min].js`: the `SystemViz` global with three.js and
+  OrbitControls bundled, plus `THIRD_PARTY_LICENSES`.
+
+Size budgets enforced in CI: core (`createSystemViz` with the SVG renderer)
+under 40 kB brotli, DSL under 8 kB, browser bundle under 60 kB.
+
+---
+
+## 19. The FastAPI example
+
+`examples/fastapi-site` is a complete application using the library: a Python
+server that serves the built bundle, a 35-node order-processing scene and a
+simulator that streams traffic and structural changes.
+
+```sh
+corepack pnpm install && corepack pnpm build
+pip install -r examples/fastapi-site/requirements-dev.txt
+pnpm example            # http://127.0.0.1:8000
+pnpm test:py            # pytest suite
+```
+
+What to look at on the page:
+
+- four stacked planes with risers, a collapsed Fulfillment box, gateway ports,
+  a dead-letter queue, a topic fanning out to four subscribers, a stack and a
+  configuration tree;
+- the phase buttons: surge fills the orders queue and overflows into the DLQ,
+  scale-out expands the box and adds worker nodes and edges live, incident
+  shows red particles and the payments retry loop, maintenance runs primitive
+  operations;
+- transports (SSE, WebSocket, polling), burst (auto rate mode), metrics rate
+  mode, replay with speed control, the OpenTelemetry sample, layer explode and
+  isolate, SVG export, the editable DSL panel and the inspector.
+
+The server side shows the event formats a backend has to produce: traversals
+`{from, to, kind, status, duration, size, payload, traceId, ts}` and the
+structural events of [section 9](#9-structural-events-and-the-graph-api). The
+[example README](../examples/fastapi-site/README.md) lists every endpoint.
+
+---
+
+## 20. Troubleshooting
+
+- **"load() expects a model object"**: parse DSL text with `parse()` from
+  `systemviz/dsl` before calling `load()`.
+- **Nothing is drawn with the three.js renderer**: the container needs a
+  height, and `three` must be installed (or use the IIFE bundle, which
+  includes it). Check the `error` event on the viz.
+- **Layers overlap in the top view**: use the default `strategy: 'joint'`;
+  `independent` centres every layer on its own.
+- **Particles pile up or the frame rate drops**: lower `autoThreshold` so auto
+  mode switches to rate mode earlier, or reduce `maxParticles`.
+- **An edge is not animated**: the traversal's `from`, `to` and `kind` must
+  match an edge, or set `edge` explicitly; `unroutable` events on
+  `viz.traffic` tell you which traversals were dropped. `autoEdges: true`
+  creates missing edges.
+- **A structural event is rejected**: `viz.on('error', ...)` reports the
+  reason (unknown ids, duplicate ids); the visualization keeps running.
+- **ELK runs on the main thread**: pass `workerUrl` to the ELK adapter.
+- **The example page shows a yellow banner**: run `corepack pnpm build` so
+  `packages/systemviz/dist` exists, or point `SYSTEMVIZ_DIST` at a build.

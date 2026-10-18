@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>systemviz playground</title>
+    <style>
+      :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+      body { margin: 0; display: grid; grid-template-columns: 360px 1fr; grid-template-rows: 100vh; }
+      aside { padding: 12px; overflow: auto; border-right: 1px solid #cbd5e1; display: flex; flex-direction: column; gap: 8px; background: #f1f5f9; color: #0f172a; }
+      main { position: relative; min-width: 0; }
+      #viz { position: absolute; inset: 0; }
+      textarea { width: 100%; min-height: 260px; font: 12px/1.4 ui-monospace, monospace; box-sizing: border-box; }
+      .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      button, select { font: inherit; padding: 4px 8px; }
+      #status { font-size: 12px; color: #475569; white-space: pre-line; }
+      h1 { font-size: 16px; margin: 0; }
+    </style>
+  </head>
+  <body>
+    <aside>
+      <h1>systemviz playground</h1>
+      <div class="row">
+        <label>Renderer <select id="renderer"><option value="three">three.js</option><option value="svg">SVG</option></select></label>
+        <label>Camera <select id="camera"><option value="orthographic">top view</option><option value="perspective">perspective</option></select></label>
+        <label>Engine <select id="engine"><option value="layered">layered (built-in)</option><option value="dagre">dagre</option><option value="elk">ELK</option><option value="force">force</option></select></label>
+        <label>Direction <select id="direction"><option>DOWN</option><option>RIGHT</option><option>UP</option><option>LEFT</option></select></label>
+        <label>Theme <select id="theme"><option>light</option><option>dark</option></select></label>
+      </div>
+      <div class="row">
+        <button id="traffic">Start traffic</button>
+        <button id="burst">Burst (rate mode)</button>
+        <button id="replay">Replay last 10 s</button>
+        <button id="explode">Explode layers</button>
+        <button id="flat">Flatten</button>
+        <button id="fit">Fit</button>
+        <button id="toggle">Toggle "checkout"</button>
+        <button id="push">push frame</button>
+        <button id="pop">pop frame</button>
+        <button id="svgExport">Export SVG</button>
+      </div>
+      <textarea id="dsl" spellcheck="false"></textarea>
+      <div class="row"><button id="apply">Apply DSL</button></div>
+      <div id="status"></div>
+    </aside>
+    <main><div id="viz"></div></main>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

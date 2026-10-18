@@ -1,0 +1,114 @@
+{
+  "name": "systemviz",
+  "version": "0.1.0",
+  "description": "Framework-agnostic 3D/2.5D system-flow visualization on three.js: DSL + JSON model, layered and orthogonal layouts, animated traffic, queues, stacks and trees.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": [
+    "./dist/element/define.js"
+  ],
+  "files": [
+    "dist",
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_LICENSES",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./three": {
+      "types": "./dist/three/index.d.ts",
+      "default": "./dist/three/index.js"
+    },
+    "./svg": {
+      "types": "./dist/svg/index.d.ts",
+      "default": "./dist/svg/index.js"
+    },
+    "./dsl": {
+      "types": "./dist/dsl/index.d.ts",
+      "default": "./dist/dsl/index.js"
+    },
+    "./element": {
+      "types": "./dist/element/index.d.ts",
+      "default": "./dist/element/index.js"
+    },
+    "./element/define": {
+      "types": "./dist/element/define.d.ts",
+      "default": "./dist/element/define.js"
+    },
+    "./adapters": {
+      "types": "./dist/adapters/index.d.ts",
+      "default": "./dist/adapters/index.js"
+    },
+    "./schema.json": "./dist/schema.json",
+    "./package.json": "./package.json"
+  },
+  "unpkg": "./dist/systemviz.iife.min.js",
+  "jsdelivr": "./dist/systemviz.iife.min.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check:pkg": "publint --pack npm && attw --pack . --profile esm-only",
+    "size": "size-limit"
+  },
+  "peerDependencies": {
+    "three": ">=0.170.0 <0.190.0"
+  },
+  "peerDependenciesMeta": {
+    "three": {
+      "optional": true
+    }
+  },
+  "keywords": [
+    "three",
+    "threejs",
+    "visualization",
+    "architecture",
+    "system-diagram",
+    "graph",
+    "layout",
+    "sugiyama",
+    "orthogonal",
+    "message-queue",
+    "traffic",
+    "observability",
+    "opentelemetry",
+    "dsl",
+    "svg",
+    "webgl"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cschrumm/system-visualizer-js.git",
+    "directory": "packages/systemviz"
+  },
+  "homepage": "https://github.com/cschrumm/system-visualizer-js#readme",
+  "bugs": {
+    "url": "https://github.com/cschrumm/system-visualizer-js/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "size-limit": [
+    {
+      "name": "core (createSystemViz + SVG renderer)",
+      "path": "dist/index.js",
+      "import": "{ createSystemViz }",
+      "limit": "40 kB"
+    },
+    {
+      "name": "dsl",
+      "path": "dist/dsl/index.js",
+      "import": "{ parse }",
+      "limit": "8 kB"
+    },
+    {
+      "name": "browser ESM bundle (three external)",
+      "path": "dist/systemviz.browser.min.js",
+      "limit": "60 kB"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+systemviz
+Copyright 2026 The systemviz authors
+
+This product includes software developed by the systemviz authors
+(https://github.com/systemviz/systemviz).
+
+The standalone browser bundle (dist/systemviz.iife*.js) additionally bundles
+third-party software. See THIRD_PARTY_LICENSES in that package for details.

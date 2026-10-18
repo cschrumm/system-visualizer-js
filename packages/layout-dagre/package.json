@@ -1,0 +1,36 @@
+{
+  "name": "@systemviz/layout-dagre",
+  "version": "0.1.0",
+  "description": "dagre layout adapter for systemviz (hierarchical layout, MIT engine).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "files": ["dist", "LICENSE", "README.md"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-adapter.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check:pkg": "publint --pack npm && attw --pack . --profile esm-only"
+  },
+  "peerDependencies": {
+    "@dagrejs/dagre": "^3.0.0",
+    "systemviz": "workspace:^"
+  },
+  "devDependencies": {
+    "@dagrejs/dagre": "^3.1.1",
+    "systemviz": "workspace:*"
+  },
+  "keywords": ["systemviz", "dagre", "layout", "graph"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cschrumm/system-visualizer-js.git",
+    "directory": "packages/layout-dagre"
+  },
+  "publishConfig": { "access": "public" }
+}

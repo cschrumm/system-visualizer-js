@@ -1,0 +1,34 @@
+{
+  "name": "@systemviz/adapter-otel",
+  "version": "0.1.0",
+  "description": "Maps OpenTelemetry spans (OTLP JSON) to systemviz traversals, including producer/consumer queue dwell time.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "files": ["dist", "LICENSE", "README.md"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-adapter.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check:pkg": "publint --pack npm && attw --pack . --profile esm-only"
+  },
+  "peerDependencies": {
+    "systemviz": "workspace:^"
+  },
+  "devDependencies": {
+    "systemviz": "workspace:*"
+  },
+  "keywords": ["systemviz", "opentelemetry", "otel", "traces", "observability"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cschrumm/system-visualizer-js.git",
+    "directory": "packages/adapter-otel"
+  },
+  "publishConfig": { "access": "public" }
+}

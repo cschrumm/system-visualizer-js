@@ -35,6 +35,9 @@ import { svgRenderer, renderToString } from './svg/index.js';
  * @property {() => void} [resize]
  * @property {() => void} [fit]
  * @property {(id: string | null) => void} [select]
+ * @property {(id: string) => string[]} [pushPick]
+ * @property {() => string[]} [popPick]
+ * @property {() => string[]} [clearPicks]
  * @property {(theme: Theme) => void} [setTheme]
  * @property {(mode: 'stacked' | 'exploded' | 'flat', opts?: any) => void} [setLayerMode]
  * @property {(id: string | null) => void} [isolateLayer]
@@ -73,7 +76,7 @@ import { svgRenderer, renderToString } from './svg/index.js';
  * The visualization façade: owns the graph, the layout pipeline, the traffic
  * engine and the renderer.
  *
- * @extends {Emitter<{ layout: PositionedScene, frame: TrafficState, select: string | null, hover: string | null, traversal: Traversal, change: any, op: any, error: any, connect: any, disconnect: any }>}
+ * @extends {Emitter<{ layout: PositionedScene, frame: TrafficState, select: string | null, hover: string | null, focus: { id: string | null, picks: string[] }, traversal: Traversal, change: any, op: any, error: any, connect: any, disconnect: any }>}
  */
 export class SystemViz extends Emitter {
   /**
@@ -366,6 +369,30 @@ export class SystemViz extends Emitter {
     if (this.hovered === id) return;
     this.hovered = id;
     this.emit('hover', id);
+  }
+
+  /**
+   * Point the camera at a node and push it onto the pick list (renderers with a
+   * camera only; with `view picking` a click does this).
+   * @param {string} id
+   * @returns {string[]} the pick list
+   */
+  focus(id) {
+    const picks = this.renderer?.pushPick?.(id) ?? [];
+    this.emit('focus', { id: picks[picks.length - 1] ?? null, picks });
+    return picks;
+  }
+
+  /**
+   * Pop the pick list and return to the previous pick, or to the overview when
+   * it is empty (Escape does this with `view picking`). `all` clears the list.
+   * @param {{ all?: boolean }} [opts]
+   * @returns {string[]} the pick list
+   */
+  unfocus(opts = {}) {
+    const picks = (opts.all ? this.renderer?.clearPicks?.() : this.renderer?.popPick?.()) ?? [];
+    this.emit('focus', { id: picks[picks.length - 1] ?? null, picks });
+    return picks;
   }
 
   fit() {

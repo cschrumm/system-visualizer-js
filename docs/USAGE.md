@@ -195,9 +195,20 @@ and `systemviz/schema.json` is a JSON Schema (draft 2020-12) for it.
       "layout": { "direction": "RIGHT", "padding": 16 } }
   ],
   "styles": { "edge.publish": { "color": "#f59e0b", "dash": true } },
-  "layout": { "engine": "layered", "direction": "DOWN", "routing": "orthogonal" }
+  "layout": { "engine": "layered", "direction": "DOWN", "routing": "orthogonal" },
+  "view": { "picking": true },
+  "advanced": {
+    "lights": [{ "name": "sun", "intensity": 2 }],
+    "materials": [{ "type": "PhongMaterial", "name": "matte", "shininess": 10 }],
+    "shadow": { "enabled": true }
+  }
 }
 ```
+
+`view` holds viewer options. `view.picking: true` turns on click-to-focus in
+the three.js renderer ([section 12.1](#121-threejs-renderer)). `advanced` sets
+the lights, materials and shadows of the three.js renderer
+([section 4.8](#48-lights-materials-and-shadow)).
 
 Only `nodes` is required. Unknown properties on any element are kept and passed
 through to layouts, renderers and plugins.
@@ -226,6 +237,7 @@ has no layers at all, one implicit layer is created.
 | `width`, `height`, `depth` | number | override the kind's size (world units) |
 | `x`, `y`, `pinned` | number, boolean | fixed center for the `manual` engine, or pinned in other engines |
 | `longRunning` | boolean | draws the node as a long-running process (pulse ring) |
+| `material` | string | name of a material in `advanced.materials` ([section 4.8](#48-lights-materials-and-shadow)) |
 | `ports` | array | see [ports](#44-ports) |
 | `style` | object | per-node style, see [styles](#47-styles) |
 | `capacity`, `items`, `deadLetter`, `partitions`, `collapsed` | | primitive fields, see [section 10](#10-primitives-and-operations) |
@@ -260,6 +272,7 @@ Built-in node kinds:
 | `fromPort`, `toPort` | string | port ids on the endpoints |
 | `bidirectional` | boolean | double-headed; traversals in either direction travel the right way |
 | `weight` | number | hint for layout engines (heavier edges are straighter) |
+| `material` | string | name of a material in `advanced.materials`; the edge is drawn as a lit tube instead of a line |
 | `style` | object | per-edge style |
 
 Built-in edge kinds and the primitive operation they trigger:
@@ -346,10 +359,95 @@ A `style` object on the element itself overrides all selectors. Properties:
 | `speed` | edges | particle speed multiplier |
 | `particleColor`, `particleSize` | edges | particle overrides |
 | `fill`, `stroke` | groups | box and header colors |
+| `material` | nodes, edges | named material, as the element's own `material` field |
 
 Colors are CSS hex strings (`#f59e0b`) or named colors.
 
-### 4.8 Validation and normalization
+### 4.8 Lights, materials and shadow
+
+`advanced` controls how the three.js renderer lights and shades the scene. It
+has three parts, all optional. The model keeps only what you wrote;
+`resolveAdvanced(model.advanced)` (exported from `systemviz`) returns it with
+the defaults below filled in. Without `advanced` the scene looks exactly as it
+does by default: an ambient light, the `sun`, Lambert-shaded nodes, no shadows.
+The SVG renderer ignores `advanced` and `material`.
+
+```json
+"advanced": {
+  "lights": [
+    { "name": "sun", "intensity": 2, "x": -300 },
+    { "type": "PointLight", "name": "lamp", "at": "api", "z": 120, "color": "#ffd27f", "intensity": 2 },
+    { "name": "ambient", "enabled": false }
+  ],
+  "materials": [
+    { "type": "PhongMaterial", "name": "matte", "shininess": 10 },
+    { "type": "PhysicalMaterial", "name": "glass", "roughness": 0.1, "transmission": 0.8, "opacity": 0.9 }
+  ],
+  "shadow": { "enabled": true, "mapSize": 2048 }
+}
+```
+
+**Lights.** A list of `{ type, name, ...settings }`. Every scene starts with two
+preconfigured lights, `ambient` and the directional light `sun`. An entry whose
+`name` matches one of them changes it (the `type` can be left out), an entry
+with a new name adds a light, and `enabled: false` removes one.
+
+Positions are offsets in scene units from an anchor: `x` and `y` in the
+layout plane, `z` upward. The anchor is the node or group named by `at`, or the
+center of the scene, so the sun keeps its angle wherever the layout puts the
+nodes. Directional and spot lights point at their anchor.
+
+| Type | Defaults |
+|---|---|
+| `AmbientLight` | `color=#ffffff intensity=1`; the preconfigured `ambient` has `intensity=1.6` |
+| `DirectionalLight` | `color=#ffffff intensity=1 x=300 y=400 z=800 castShadow=false`; the preconfigured `sun` has `intensity=1.4 castShadow=true` |
+| `PointLight` | `color=#ffffff intensity=1 x=0 y=0 z=300 distance=0 decay=0 castShadow=false` |
+| `SpotLight` | as `PointLight`, plus `angle=30` (degrees, the cone's half angle) and `penumbra=0.2` |
+| `HemisphereLight` | `color=#ffffff groundColor=#444444 intensity=1`; sky color from above, ground color from below |
+
+`distance=0` means the light reaches everything, and `decay=0` keeps the
+intensity constant with distance, so `intensity` means the same thing for
+point and spot lights as for the sun. Set `decay=2` for physically based
+falloff (then intensities need to be much larger).
+
+**Materials.** A list of `{ type, name, ...settings }`. The **first** material
+is the default for every node; any other is applied with `material=<name>` on a
+node or edge (or in a style, e.g. `style #db material=glass`). Nodes keep
+their kind colors and heat colors: a material's `color` multiplies them, so
+leave it white unless you want a tint. Settings the material type doesn't have
+are ignored.
+
+| Type | three.js class | Defaults |
+|---|---|---|
+| `PhongMaterial` | `MeshPhongMaterial` | `color=#ffffff specular=#111111 shininess=30 emissive=#000000 opacity=1 flatShading=false wireframe=false` |
+| `PhysicalMaterial` | `MeshPhysicalMaterial` | `color=#ffffff roughness=0.5 metalness=0 clearcoat=0 clearcoatRoughness=0 transmission=0 ior=1.5 thickness=0 sheen=0 emissive=#000000 opacity=1 flatShading=false wireframe=false` |
+| `NormalMaterial` | `MeshNormalMaterial` | `opacity=1 flatShading=false wireframe=false`. Colors by surface direction, so kind colors, heat and the selection highlight do not show |
+
+An `opacity` below 1 makes the material transparent. Edges with a material are
+drawn as tubes (radius = the edge `width`, at least 1) in a copy of the
+material tinted with the edge color; tubes are never dashed. Edges without a
+material stay lines, so the default material only affects nodes. Queue slots,
+stack frames, group slabs and layer planes keep their built-in look.
+
+**Shadow.** Shadows are off unless `enabled` is true (`threeRenderer({ shadows })`
+overrides it). Lights cast shadows when their `castShadow` is true, which by
+default is only the `sun`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `enabled` | false | turn shadows on |
+| `type` | `pcf` | shadow map filtering: `basic` (hard), `pcf` (filtered, softened by `radius`) or `vsm` |
+| `mapSize` | 2048 | shadow map resolution per light (pixels per side) |
+| `bias` | -0.0005 | depth bias against shadow acne |
+| `normalBias` | 0.02 | offset along the surface normal, also against acne |
+| `radius` | 4 | blur radius for `pcf` and `vsm` |
+| `opacity` | 0.25 | darkness of shadows on the layer planes |
+| `receivers` | `layers` | where shadows land besides nodes: `layers` (each layer plane), `ground` (one plane under the whole scene) or `none` |
+
+Nodes and tubes cast and receive shadows. The sun's shadow camera is fitted to
+the scene after every layout.
+
+### 4.9 Validation and normalization
 
 ```js
 import { validateModel, normalizeModel, ModelError, schema } from 'systemviz';
@@ -359,8 +457,9 @@ const model = normalizeModel(json, { strict: true, defaultKind: 'service' });
 ```
 
 - `validateModel` checks the JSON Schema and all references: edge endpoints,
-  parents, children, layers, ports, `deadLetter` targets, duplicate ids and
-  self-containing groups.
+  parents, children, layers, ports, `deadLetter` targets, duplicate ids,
+  self-containing groups, `advanced` light and material types and names, and
+  `material` references.
 - `normalizeModel` fills defaults (ids for edges, `version`, `kind`, a
   `default` layer when none is declared, port shorthand). With `strict` (the
   default) it throws a `ModelError` carrying `issues` when validation fails;
@@ -383,6 +482,15 @@ layer edge z=2 "Edge"
 layer services z=1
 layer data z=0
 layout engine=layered dir=right routing=orthogonal nodeGap=40 layerGap=160
+view picking
+advanced {
+  lights { sun intensity=1.8 }
+  materials {
+    PhongMaterial matte shininess=20
+    PhysicalMaterial glass roughness=0.1 transmission=0.6
+  }
+  shadow map-size=2048
+}
 
 client web "Web client" @edge
 gateway gw ports=[public/left/0.3, admin/left/0.7] @edge
@@ -393,7 +501,7 @@ topic events "order.events" partitions=3 @services
 stack frames capacity=5 @services
 tree config items=[app, app/db, app/db/pool, features/beta] @services
 service worker long-running @services
-database db "Postgres" @data
+database db "Postgres" material=glass @data
 
 box fulfillment "Fulfillment" dir=right @services {
   worker -> frames : push
@@ -426,6 +534,37 @@ style group.box fill=#1e293b
 | edge | `<a> -> <b> [-> <c> ...] [: <kind>] ["label"] [key=value ...]`, also `<-` and `<->` |
 | style | `style <selector> key=value ...` with the selectors of [section 4.7](#47-styles) |
 | layout | `layout engine=.. dir=.. routing=.. strategy=.. nodeGap=.. rankGap=.. edgeGap=.. padding=.. layerGap=.. scale=..` |
+| view | `view [picking]` sets `model.view`. `picking` (or `picking=true`) lets the user click a node to point the camera at it; Escape goes back to the previous pick |
+| advanced | `advanced { lights { ... } materials { ... } shadow [key=value ...] }` sets `model.advanced`, see below |
+
+The `advanced` block takes three statements, one per line (or separated by `;`):
+
+- `lights { ... }`: each line is `<Type> <name> [key=value ...]` to add a light, or
+  `<name> [key=value ...]` to change one declared earlier or a preconfigured
+  one (`sun`, `ambient`). Types: `AmbientLight`, `DirectionalLight`,
+  `PointLight`, `SpotLight`, `HemisphereLight`, or the short forms `ambient`,
+  `directional`, `point`, `spot`, `hemisphere`. `enabled=false` removes a light.
+- `materials { ... }`: the same forms with `PhongMaterial`, `PhysicalMaterial`,
+  `NormalMaterial` (or `phong`, `physical`, `normal`). The first is the default.
+- `shadow [key=value ...]`: turns shadows on and sets the shadow settings.
+
+```
+advanced {
+  lights {
+    sun intensity=2 x=-300 cast-shadow
+    PointLight lamp at=api z=120 color=#ffd27f intensity=2
+    SpotLight beam at=db z=400 angle=25 penumbra=0.3
+    AmbientLight ambient enabled=false
+  }
+  materials { phong matte shininess=10; physical glass transmission=0.8 opacity=0.9 }
+  shadow type=vsm map-size=1024 receivers=ground
+}
+service api material=glass
+api -> db material=matte
+```
+
+Keys are camelCased as everywhere in the DSL (`map-size` sets `mapSize`).
+Defaults for every setting are in [section 4.8](#48-lights-materials-and-shadow).
 
 ### 5.2 Values
 
@@ -533,6 +672,8 @@ Hooks:
 | `connect(source)` | disconnect function | attach an input source ([section 11](#11-connecting-live-data)) |
 | `tick(now?)` | traffic state | advance one frame manually |
 | `select(id)`, `hover(id)` | | set the selection or hover (renderers call these on click and pointer move) |
+| `focus(id)` | pick list | point the camera at a node and push it onto the pick list (three.js renderer) |
+| `unfocus({ all? })` | pick list | pop the pick list and return to the previous pick, or to the overview when it is empty; `all` clears it |
 | `fit()` | | fit the camera or viewBox to the scene |
 | `resize()` | | call after the container changed size |
 | `setTheme(theme)` | `Promise<scene>` | switch theme at runtime |
@@ -556,6 +697,7 @@ and `viz.layers` (layer operations, [section 12.1](#121-threejs-renderer)).
 | `op` | `{ node, op, args, result }` | a primitive operation ran |
 | `frame` | traffic state | every tick |
 | `select`, `hover` | id or `null` | selection changed |
+| `focus` | `{ id, picks }` | the pick list changed; `id` is the focused node or `null` for the overview |
 | `connect`, `disconnect` | source | a source was attached or detached |
 | `error` | Error | a layout, source or event failed (invalid structural events never throw out of the loop) |
 
@@ -866,16 +1008,17 @@ const viz = createSystemViz(el, { renderer: threeRenderer({ camera: 'perspective
 | `labels` | `sprite` | `sprite` (canvas sprites), `none`, or `(node, theme) => Object3D` for troika or HTML labels |
 | `layerPlanes` | true | draw translucent planes per layer |
 | `arrows` | true | arrow heads |
-| `shadows` | false | |
+| `shadows` | model's `advanced.shadow.enabled` | turn shadows on or off, overriding the model ([section 4.8](#48-lights-materials-and-shadow)) |
 | `pixelRatio`, `antialias`, `alpha` | | WebGL renderer settings |
 | `interactive` | true | picking: click selects, pointer move hovers |
+| `picking` | model's `view.picking` | click also points the camera at the node; Escape goes back (see below) |
 | `maxParticles` | 5000 | instanced particle pool |
 | `autoFit` | true | fit the camera after every layout |
 | `transition` | 400 | ms for animated moves |
 | `createRenderer(canvas)` | WebGLRenderer | inject a renderer, for example a WebGPURenderer. No custom shaders are used |
 
-Nodes are drawn with one `InstancedMesh` per shape, edges as merged line
-geometry, particles as one instanced mesh, items (frames, slots, tree nodes)
+Nodes are drawn with one `InstancedMesh` per shape and material, edges as merged line
+geometry (or tubes for edges with a `material`), particles as one instanced mesh, items (frames, slots, tree nodes)
 as small instanced boxes. Selection highlights the node with the theme's
 `selection` color.
 
@@ -890,6 +1033,18 @@ viz.layers.fade('edge', 0.2);
 viz.layers.reset();
 viz.renderer.setCamera('perspective');
 ```
+
+Pick navigation. With `view picking` in the DSL (`"view": { "picking": true }`
+in JSON, or `threeRenderer({ picking: true })`), clicking a node flies the
+camera to it: the top view centers and zooms on it, the perspective camera
+keeps its viewing direction and moves closer. Every pick is pushed onto a
+list (`viz.renderer.picks`, entries `{ id, x, y, z }`). Escape pops the list
+and flies back to the previous pick, and from the first pick back to the
+fitted overview. A click that ends an orbit drag does not pick, Escape typed
+into a form field is ignored, and with several visualizations on one page
+Escape applies to the one picked last. After a relayout or resize the camera
+follows the focused node to its new position. `viz.focus(id)` and
+`viz.unfocus()` do the same from code, with or without `picking`.
 
 ### 12.2 SVG renderer
 

@@ -32,6 +32,7 @@ import { validateModel, ModelError } from './schema.js';
  * @property {any[]} [items]
  * @property {boolean} [longRunning]
  * @property {PortModel[]} [ports]
+ * @property {string} [material]  name of a material in `advanced.materials`
  * @property {Record<string, any>} [style]
  * @property {any} [internal] optional nested model for drill-down boxes
  */
@@ -47,6 +48,7 @@ import { validateModel, ModelError } from './schema.js';
  * @property {string} [toPort]
  * @property {boolean} [bidirectional]
  * @property {number} [weight]
+ * @property {string} [material]  name of a material in `advanced.materials`; the edge is drawn as a tube
  * @property {Record<string, any>} [style]
  */
 
@@ -88,6 +90,8 @@ import { validateModel, ModelError } from './schema.js';
  * @property {GroupModel[]} groups
  * @property {Record<string, Record<string, any>>} styles
  * @property {LayoutOptionsModel} layout
+ * @property {{ picking?: boolean } & Record<string, any>} [view]  viewer options (`view picking` in the DSL)
+ * @property {{ lights?: Record<string, any>[], materials?: Record<string, any>[], shadow?: Record<string, any> }} [advanced]  lights, materials and shadow, see `resolveAdvanced`
  */
 
 /**

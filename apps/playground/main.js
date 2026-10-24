@@ -42,6 +42,11 @@ worker -> worker : retry
 
 style publish color=#f59e0b dashed
 layout engine=layered dir=down nodeGap=40 rankGap=70 layerGap=160
+view picking
+advanced {
+  materials { PhongMaterial default shininess=40 }
+  shadow
+}
 `;
 
 const $ = (id) => document.getElementById(id);

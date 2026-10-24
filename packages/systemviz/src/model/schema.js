@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { LIGHT_TYPES, MATERIAL_TYPES, SHADOW_TYPES, DEFAULT_LIGHTS } from './advanced.js';
 
 /**
  * JSON Schema (draft 2020-12) for the canonical systemviz model.
@@ -44,6 +45,7 @@ export const schema = {
           capacity: { type: 'integer', minimum: 0 },
           items: { type: 'array' },
           longRunning: { type: 'boolean' },
+          material: { type: 'string', description: 'name of a material in advanced.materials' },
           ports: {
             type: 'array',
             items: {
@@ -81,6 +83,7 @@ export const schema = {
           toPort: { type: 'string' },
           bidirectional: { type: 'boolean' },
           weight: { type: 'number' },
+          material: { type: 'string', description: 'name of a material in advanced.materials; draws the edge as a tube' },
           style: { type: 'object' },
         },
         additionalProperties: true,
@@ -110,6 +113,59 @@ export const schema = {
       additionalProperties: { type: 'object' },
     },
     layout: { $ref: '#/$defs/layoutOptions' },
+    view: {
+      type: 'object',
+      properties: {
+        picking: { type: 'boolean' },
+      },
+      additionalProperties: true,
+    },
+    advanced: {
+      type: 'object',
+      properties: {
+        lights: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['name'],
+            properties: {
+              type: { enum: [...LIGHT_TYPES] },
+              name: { type: 'string', minLength: 1 },
+              at: { type: 'string' },
+              enabled: { type: 'boolean' },
+            },
+            additionalProperties: true,
+          },
+        },
+        materials: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['type', 'name'],
+            properties: {
+              type: { enum: [...MATERIAL_TYPES] },
+              name: { type: 'string', minLength: 1 },
+            },
+            additionalProperties: true,
+          },
+        },
+        shadow: {
+          type: 'object',
+          properties: {
+            enabled: { type: 'boolean' },
+            type: { enum: [...SHADOW_TYPES] },
+            mapSize: { type: 'integer', minimum: 1 },
+            bias: { type: 'number' },
+            normalBias: { type: 'number' },
+            radius: { type: 'number', minimum: 0 },
+            opacity: { type: 'number', minimum: 0, maximum: 1 },
+            receivers: { enum: ['layers', 'ground', 'none'] },
+          },
+          additionalProperties: true,
+        },
+      },
+      additionalProperties: true,
+    },
   },
   additionalProperties: true,
   $defs: {
@@ -251,7 +307,12 @@ export function validateModel(model) {
     }
   });
   if (model.layout != null) validateLayoutOptions(model.layout, 'layout', err);
+  if (model.view != null) {
+    if (typeof model.view !== 'object' || Array.isArray(model.view)) err('view', 'view must be an object');
+    else if (model.view.picking != null && typeof model.view.picking !== 'boolean') err('view.picking', 'picking must be a boolean');
+  }
   if (model.styles != null && (typeof model.styles !== 'object' || Array.isArray(model.styles))) err('styles', 'styles must be an object');
+  validateAdvanced(model, err);
 
   return { valid: errors.length === 0, errors };
 }
@@ -270,6 +331,60 @@ function validateLayoutOptions(o, path, err) {
     if (o[k] != null && (typeof o[k] !== 'number' || o[k] < 0)) err(`${path}.${k}`, `${k} must be a non-negative number`);
   }
   if (o.scale != null && (typeof o.scale !== 'number' || o.scale <= 0)) err(`${path}.scale`, 'scale must be a positive number');
+}
+
+/**
+ * Lights, materials and shadow settings, and `material` references from nodes, edges and styles.
+ * @param {any} model
+ * @param {(path: string, message: string) => void} err
+ */
+function validateAdvanced(model, err) {
+  const a = model.advanced;
+  /** @type {Set<string>} */
+  const materials = new Set();
+  if (a != null) {
+    if (typeof a !== 'object' || Array.isArray(a)) return err('advanced', 'advanced must be an object');
+    const defaults = new Set(DEFAULT_LIGHTS.map((l) => l.name));
+    for (const key of /** @type {const} */ (['lights', 'materials'])) {
+      if (a[key] == null) continue;
+      if (!Array.isArray(a[key])) {
+        err(`advanced.${key}`, `${key} must be an array`);
+        continue;
+      }
+      const types = /** @type {readonly string[]} */ (key === 'lights' ? LIGHT_TYPES : MATERIAL_TYPES);
+      const seen = new Set();
+      a[key].forEach((e, i) => {
+        const p = `advanced.${key}[${i}]`;
+        if (!e || typeof e !== 'object') return err(p, 'entry must be an object');
+        if (typeof e.name !== 'string' || !e.name) err(`${p}.name`, 'name is required');
+        else if (seen.has(e.name)) err(`${p}.name`, `duplicate name "${e.name}"`);
+        else seen.add(e.name);
+        // a light without a type changes one of the default lights (sun, ambient)
+        if (e.type == null && !(key === 'lights' && defaults.has(e.name))) err(`${p}.type`, `type is required (${types.join(', ')})`);
+        else if (e.type != null && !types.includes(e.type)) err(`${p}.type`, `unknown type "${e.type}" (${types.join(', ')})`);
+        if (key === 'materials' && e.enabled !== false && typeof e.name === 'string') materials.add(e.name);
+      });
+    }
+    const s = a.shadow;
+    if (s != null) {
+      if (typeof s !== 'object' || Array.isArray(s)) err('advanced.shadow', 'shadow must be an object');
+      else {
+        if (s.enabled != null && typeof s.enabled !== 'boolean') err('advanced.shadow.enabled', 'enabled must be a boolean');
+        if (s.type != null && !(/** @type {readonly string[]} */ (SHADOW_TYPES)).includes(s.type)) err('advanced.shadow.type', `type must be ${SHADOW_TYPES.join(', ')}`);
+        if (s.mapSize != null && (typeof s.mapSize !== 'number' || s.mapSize < 1)) err('advanced.shadow.mapSize', 'mapSize must be a positive number');
+        if (s.receivers != null && !['layers', 'ground', 'none'].includes(s.receivers)) err('advanced.shadow.receivers', 'receivers must be layers, ground or none');
+      }
+    }
+  }
+  /** @param {any} m @param {string} p */
+  const ref = (m, p) => {
+    if (m == null) return;
+    if (typeof m !== 'string') err(p, 'material must be a string');
+    else if (!materials.has(m)) err(p, `unknown material "${m}"`);
+  };
+  (Array.isArray(model.nodes) ? model.nodes : []).forEach((n, i) => ref(n?.material ?? n?.style?.material, `nodes[${i}].material`));
+  (Array.isArray(model.edges) ? model.edges : []).forEach((e, i) => ref(e?.material ?? e?.style?.material, `edges[${i}].material`));
+  if (model.styles && typeof model.styles === 'object') for (const [sel, st] of Object.entries(model.styles)) ref(/** @type {any} */ (st)?.material, `styles.${sel}.material`);
 }
 
 export class ModelError extends Error {

@@ -5,6 +5,8 @@
  * Colors are handled as `#rrggbb` strings externally and `[r, g, b]` (0..1) internally.
  */
 
+import { clamp } from './math.js';
+
 /** @type {Record<string, string>} */
 const NAMED = {
   white: '#ffffff', black: '#000000', red: '#ef4444', green: '#22c55e', blue: '#3b82f6', yellow: '#eab308',
@@ -44,7 +46,7 @@ export function parseColor(input) {
  * @returns {string}
  */
 export function toHex(rgb) {
-  const h = (v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0');
+  const h = (v) => Math.round(clamp(v, 0, 1) * 255).toString(16).padStart(2, '0');
   return `#${h(rgb[0])}${h(rgb[1])}${h(rgb[2])}`;
 }
 
@@ -66,7 +68,7 @@ export function toInt(rgb) {
 export function mix(a, b, t) {
   const ca = parseColor(a);
   const cb = parseColor(b);
-  t = Math.max(0, Math.min(1, t));
+  t = clamp(t, 0, 1);
   return toHex([ca[0] + (cb[0] - ca[0]) * t, ca[1] + (cb[1] - ca[1]) * t, ca[2] + (cb[2] - ca[2]) * t]);
 }
 
@@ -86,4 +88,35 @@ export function shade(color, t) {
 export function luminance(color) {
   const [r, g, b] = parseColor(color);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/**
+ * Label text color that stays readable on a fill: dark on light fills, white on dark ones.
+ * @param {string} fill
+ */
+export function labelTextColor(fill) {
+  return luminance(fill) > 0.55 ? '#0f172a' : '#ffffff';
+}
+
+/** CSS color keywords understood by three.js `Color.set()`. */
+export const CSS_COLORS = new Set(`aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse
+chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange
+darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue
+firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender
+lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen
+lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple
+mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive
+olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red
+rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal
+thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen`.split(/\s+/));
+
+/**
+ * Whether three.js `Color.set()` understands a value: `#rgb`, `#rrggbb`, `rgb()`, `hsl()`, a CSS color name or a 0xRRGGBB number.
+ * @param {any} v
+ */
+export function isColorValue(v) {
+  if (typeof v === 'number') return Number.isInteger(v) && v >= 0 && v <= 0xffffff;
+  if (typeof v !== 'string') return false;
+  const s = v.trim().toLowerCase();
+  return /^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(s) || /^(rgb|hsl)a?\(\s*[\d.%]+(\s*,\s*|\s+)[\d.%]+(\s*,\s*|\s+)[\d.%]+(\s*[,/]\s*[\d.%]+)?\s*\)$/.test(s) || CSS_COLORS.has(s);
 }

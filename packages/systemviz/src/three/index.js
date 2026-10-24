@@ -41,7 +41,7 @@ import {
 import { defaultColorizeNode } from '../traffic/engine.js';
 import { boundsInfo } from '../layout/scene.js';
 import { easeInOutCubic, clamp } from '../util/math.js';
-import { luminance } from '../util/color.js';
+import { labelTextColor } from '../util/color.js';
 import { resolveAdvanced } from '../model/advanced.js';
 import { createLight, createMaterial, shadowMapType } from './advanced.js';
 
@@ -626,7 +626,7 @@ export class ThreeRendererInstance {
     if (this.options.labels !== 'none') {
       for (const n of scene.nodes) {
         const label = n.label ?? n.id;
-        const color = luminance(n.style.color) > 0.55 ? '#0f172a' : '#ffffff';
+        const color = labelTextColor(n.style.color);
         if (typeof this.options.labels === 'function') {
           const obj = this.options.labels(n, theme);
           if (obj) {

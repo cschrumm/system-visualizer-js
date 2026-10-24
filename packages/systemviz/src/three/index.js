@@ -66,6 +66,8 @@ import { createLight, createMaterial, shadowMapType } from './advanced.js';
  * @typedef {object} ThreeOptions
  * @property {'orthographic' | 'perspective'} [camera]
  * @property {boolean | any} [controls]  true loads OrbitControls from three/addons; or pass a controls class
+ * @property {boolean} [pan]  let the controls pan (right drag). Off by default, so the camera always swivels around
+ *   the scene origin (0, 0) or the picked node
  * @property {(canvas: HTMLCanvasElement | undefined) => any} [createRenderer]  inject a custom renderer (e.g. WebGPURenderer)
  * @property {'sprite' | 'none' | ((node: PositionedNode, theme: Theme) => Object3D | null)} [labels]
  * @property {boolean} [layerPlanes]
@@ -884,13 +886,12 @@ export class ThreeRendererInstance {
     }
     this._userMoved = false;
     this._savedTargets.clear();
-    const b = boundsInfo(this.scene.bounds);
-    const w = Math.max(1, b.width);
-    const h = Math.max(1, b.height);
+    // the top view is centered on the origin, so it spans the farther side of the scene each way
+    const bounds = this.scene.bounds;
     const margin = 1.15;
     const aspect = this.width / this.height;
-    let halfW = (w / 2) * margin;
-    let halfH = (h / 2) * margin;
+    let halfW = Math.max(0.5, Math.abs(bounds.minX), Math.abs(bounds.maxX)) * margin;
+    let halfH = Math.max(0.5, Math.abs(bounds.minY), Math.abs(bounds.maxY)) * margin;
     if (halfW / halfH < aspect) halfW = halfH * aspect;
     else halfH = halfW / aspect;
     this.ortho.left = -halfW;
@@ -903,10 +904,13 @@ export class ThreeRendererInstance {
     this._applyView(this.persp, home.target, home.persp, this.persp.zoom);
   }
 
-  /** Camera positions of the fitted overview (the frustum is set by `fit()`). */
+  /**
+   * Camera positions of the fitted overview (the frustum is set by `fit()`). Both
+   * cameras look at the scene origin (0, 0), at the middle height of the layers.
+   */
   _homeView() {
     const b = boundsInfo(/** @type {PositionedScene} */ (this.scene).bounds);
-    const target = new Vector3(b.cx, this._elev(b.cz), b.cy);
+    const target = this._pos(0, 0, b.cz);
     const margin = 1.15;
     const bounds = /** @type {PositionedScene} */ (this.scene).bounds;
     // the perspective camera looks down at 45 degrees from the front: back it off
@@ -1161,6 +1165,14 @@ export class ThreeRendererInstance {
     this.controls = new Controls(this.camera, this.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.1;
+    // the controls swivel around the point the camera looks at (the origin or the pick);
+    // panning would move that point, so it is opt-in
+    this.controls.enablePan = Boolean(this.options.pan);
+    // the controls load asynchronously: the scene may already be framed, so pivot on that view
+    if (this._camTarget) {
+      this.controls.target?.copy?.(this._camTarget);
+      this.controls.update?.();
+    }
     // the user takes over: cancel fly-tos and keep their view from now on
     this.controls.addEventListener?.('start', () => {
       this._userMoved = true;

@@ -57,6 +57,10 @@ listed with `line:column` for DSL syntax errors or a path such as
 A valid model replaces the scene and pauses the live stream (its events target
 the server's model). **Reset** brings back the server model and the stream.
 
+In the 3D view, drag to swivel the camera around the point it looks at: the
+scene origin, or the node you clicked (clicking a node points the camera at it,
+Escape goes back). The wheel zooms. **Fit** returns to the overview.
+
 You can also paste DSL or JSON straight into the editor. **Clear** empties it first.
 The text is checked as you type, and <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (or
 <kbd>Cmd</kbd>+<kbd>Enter</kbd>) applies it. The side panel is expandable: use

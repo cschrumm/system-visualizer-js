@@ -42,7 +42,7 @@ function build() {
   for (const el of $('layerOps').querySelectorAll('button:not(#fit)')) el.disabled = svgMode;
   const renderer = svgMode
     ? S.svgRenderer({ layerMode: $('layerMode').value, interactive: true })
-    : S.threeRenderer({ camera: $('camera').value, controls: true });
+    : S.threeRenderer({ camera: $('camera').value, controls: true, picking: true });
   const viz = S.createSystemViz($('viz'), {
     renderer,
     theme: $('theme').value,

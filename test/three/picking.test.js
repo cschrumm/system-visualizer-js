@@ -144,3 +144,38 @@ describe('several vizzes on one page', () => {
     b.viz.dispose();
   });
 });
+
+describe('camera pivot', () => {
+  it('the overview looks at the scene origin (0, 0)', async () => {
+    const { r } = await setup(demoModel());
+    const origin = r._pos(0, 0, (r.scene.bounds.minZ + r.scene.bounds.maxZ) / 2);
+    expect(targetOf(r).distanceTo(origin)).toBeCloseTo(0, 5);
+    r.setCamera('perspective');
+    expect(targetOf(r).distanceTo(origin)).toBeCloseTo(0, 5);
+  });
+  it('controls that load after the first fit swivel around the current target, without panning', async () => {
+    const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+    const { viz, r, c } = await setup(withPicking(), { controls: OrbitControls, camera: 'perspective' });
+    // as when OrbitControls arrives from the lazy import after the scene was framed
+    r.controls.target.set(0, 0, 0);
+    r.controls.dispose();
+    r.controls = null;
+    await r._setupControls();
+    expect(r.controls.target.distanceTo(targetOf(r))).toBeCloseTo(0, 5);
+    expect(r.controls.enablePan).toBe(false);
+    const before = r.camera.position.clone();
+    r.controls.update();
+    expect(r.camera.position.distanceTo(before)).toBeCloseTo(0, 3); // no jump on the first update
+    // a pick moves the pivot to the node
+    viz.focus('api');
+    c.advance(200);
+    expect(r.controls.target.distanceTo(targetOf(r))).toBeCloseTo(0, 5);
+    expectAt(r, 'api');
+  });
+  it('pan: true opts back into panning', async () => {
+    const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+    const { r } = await setup(demoModel(), { controls: OrbitControls, pan: true });
+    await Promise.resolve();
+    expect(r.controls.enablePan).toBe(true);
+  });
+});

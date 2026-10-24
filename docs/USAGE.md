@@ -1117,7 +1117,8 @@ const viz = createSystemViz(el, { renderer: threeRenderer({ camera: 'perspective
 | Option | Default | Meaning |
 |---|---|---|
 | `camera` | `orthographic` | `orthographic` (top view) or `perspective` |
-| `controls` | false | `true` loads OrbitControls from `three/addons` lazily; or pass a controls class |
+| `controls` | false | `true` loads OrbitControls from `three/addons` lazily; or pass a controls class. Dragging swivels the camera around the point it looks at |
+| `pan` | false | let the controls pan (right drag). Off by default, so the pivot is always the scene origin or the picked node |
 | `labels` | `sprite` | `sprite` (canvas sprites), `none`, or `(node, theme) => Object3D` for troika or HTML labels |
 | `layerPlanes` | true | draw translucent planes per layer |
 | `arrows` | true | arrow heads |
@@ -1161,9 +1162,16 @@ into a form field is ignored, and with several visualizations on one page
 Escape applies to the one picked last. `viz.focus(id)` and `viz.unfocus()` do
 the same from code, with or without `picking`.
 
+Camera pivot. The camera always looks at, and swivels around, one point: the
+scene origin (0, 0) at the middle height of the layers by default, or the
+picked node once you pick one (Escape returns to the previous pick, then to the
+origin). Dragging orbits around that point and the wheel zooms toward it.
+Panning would move the point away, so it is off unless you pass `pan: true`.
+
 Camera stability. The camera only moves when you ask it to:
 
-- `fit()` (and the first layout, with `autoFit`) frames the whole scene.
+- `fit()` (and the first layout, with `autoFit`) frames the whole scene around
+  the origin.
 - Until the user orbits, pans, zooms or picks, a resize refits the scene to the
   new size. After that, resizes keep the view: the perspective camera stays
   put and the top view keeps its scale.

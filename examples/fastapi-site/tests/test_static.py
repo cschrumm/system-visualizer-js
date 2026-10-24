@@ -68,3 +68,10 @@ def test_samples_match_the_schema(client):
     jsonschema.validate(good, schema)
     bad = client.get("/static/samples/invalid.json").json()
     assert list(jsonschema.Draft202012Validator(schema).iter_errors(bad))
+
+
+def test_expandable_sidebar_and_paste_editor(client):
+    html = client.get("/").text
+    for element_id in ('id="expandSidebar"', 'id="sidebarResizer"', 'id="dsl"', 'id="clear"', "placeholder="):
+        assert element_id in html
+    assert "--sidebar-w" in client.get("/static/styles.css").text

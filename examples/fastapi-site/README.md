@@ -56,6 +56,12 @@ listed with `line:column` for DSL syntax errors or a path such as
 A valid model replaces the scene and pauses the live stream (its events target
 the server's model). **Reset** brings back the server model and the stream.
 
+You can also paste DSL or JSON straight into the editor. **Clear** empties it first.
+The text is checked as you type, and <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (or
+<kbd>Cmd</kbd>+<kbd>Enter</kbd>) applies it. The side panel is expandable: use
+**Expand** in its header, or drag its right edge (arrow keys work when the edge has
+focus). The width is remembered in the browser.
+
 ## Endpoints
 
 | Route | Description |

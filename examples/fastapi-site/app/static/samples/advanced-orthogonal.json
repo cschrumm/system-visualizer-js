@@ -12,7 +12,7 @@
     { "id": "orders", "kind": "queue", "label": "orders (upright)", "layer": "services", "capacity": 8, "items": ["o1", "o2", "o3", "o4", "o5"], "orthogonal": true, "material": "toon" },
     { "id": "retries", "kind": "queue", "label": "retries (flat)", "layer": "services", "capacity": 6, "items": ["r1", "r2"] },
     { "id": "worker", "kind": "service", "label": "Order worker", "layer": "services", "longRunning": true },
-    { "id": "frames", "kind": "stack", "label": "worker stack (upright)", "layer": "services", "capacity": 6, "items": ["main", "handle", "validate", "persist"], "orthogonal": true },
+    { "id": "frames", "kind": "stack", "label": "worker stack (upright)", "layer": "services", "items": ["main", "handle", "validate", "persist"], "orthogonal": true },
     { "id": "db", "kind": "database", "label": "Postgres", "layer": "data", "material": "glass" },
     { "id": "redis", "kind": "cache", "label": "Redis", "layer": "data" }
   ],

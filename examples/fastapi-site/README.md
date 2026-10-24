@@ -43,9 +43,10 @@ The **DSL** panel takes your own model. Use **Upload model** to pick a JSON mode
 (`.json`) or DSL text (`.sv`, `.dsl`, `.txt`), or pick one from **Sample**. The
 samples live in `app/static/samples/`:
 
-- `advanced-orthogonal.json`: upright (`orthogonal`) queue and stack, plus standard,
+- `advanced-orthogonal.json`: `orthogonal` queue and stack (their slots and frames
+  stand upright on the base box), plus standard,
   toon and physical materials, a hemisphere light and a rect-area light. Switch
-  **Camera** to *perspective* to see the queue and stack stand up.
+  **Camera** to *perspective* to see the slots and frames stand up.
 - `orthogonal.sv`: the same idea written in the DSL.
 - `invalid.json`: a broken model, to show the error list.
 

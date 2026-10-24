@@ -121,23 +121,29 @@ describe('orthogonal queues and stacks', () => {
     return { pos, scale };
   };
 
-  it('stands upright in the perspective view', async () => {
+  it('stands its items upright on the base box in the perspective view', async () => {
     const { r } = await setup({ camera: 'perspective' }, model());
     const s = r.scene.nodeById.get('s');
     expect(s.orthogonal).toBe(true);
     expect(r.scene.nodeById.get('flat').orthogonal).toBe(false);
-    // the body rises to the node height
-    expect(nodeMatrix(r, 's').scale.y).toBeCloseTo(s.height);
-    // stack frames climb: elevation grows with the index, the plane position stays put
+    // the base box keeps lying on the layer plane
+    expect(nodeMatrix(r, 's').scale.y).toBeCloseTo(s.depth);
+    // stack frames climb from the base's top face; their plane position stays at the node center
     const frames = itemPositions(r, 's');
     expect(frames).toHaveLength(3);
+    const base = r._pos(s.x, s.y, s.z);
+    expect(frames[0].y).toBeGreaterThan(base.y + s.depth);
     expect(frames[1].y).toBeGreaterThan(frames[0].y);
     expect(frames[2].y).toBeGreaterThan(frames[1].y);
-    expect(new Set(frames.map((p) => p.z.toFixed(3))).size).toBe(1);
-    // queue slots share one elevation above the plane
+    expect(frames.every((p) => Math.abs(p.z - base.z) < 1e-6)).toBe(true);
+    // the lowest frame rests on the base (frame height 18)
+    expect(frames[0].y).toBeCloseTo(base.y + s.depth + 9 + 0.5, 0);
+    // queue slots share one elevation above the base
+    const q = r.scene.nodeById.get('q');
     const slots = itemPositions(r, 'q');
-    expect(slots.every((p) => p.y > 10)).toBe(true);
-    expect(r.disposables.filter((o) => o.userData.type === 'footprint').map((o) => o.userData.id).sort()).toEqual(['q', 's']);
+    expect(new Set(slots.map((p) => p.y.toFixed(3))).size).toBe(1);
+    expect(slots[0].y).toBeGreaterThan(r._pos(q.x, q.y, q.z).y + q.depth);
+    expect(r.disposables.some((o) => o.userData.type === 'footprint')).toBe(false);
   });
   it('lies flat in the top view and follows camera switches', async () => {
     const { r } = await setup({ camera: 'orthographic' }, model());
@@ -145,11 +151,11 @@ describe('orthogonal queues and stacks', () => {
     expect(nodeMatrix(r, 's').scale.y).toBeCloseTo(s.depth);
     const flat = itemPositions(r, 's');
     expect(new Set(flat.map((p) => p.y.toFixed(3))).size).toBe(1);
-    expect(r.disposables.some((o) => o.userData.type === 'footprint')).toBe(false);
     r.setCamera('perspective');
-    expect(nodeMatrix(r, 's').scale.y).toBeCloseTo(s.height);
-    r.setCamera('orthographic');
     expect(nodeMatrix(r, 's').scale.y).toBeCloseTo(s.depth);
+    expect(new Set(itemPositions(r, 's').map((p) => p.y.toFixed(3))).size).toBe(3);
+    r.setCamera('orthographic');
+    expect(new Set(itemPositions(r, 's').map((p) => p.y.toFixed(3))).size).toBe(1);
   });
   it('applies through styles', async () => {
     const m = model();
@@ -158,5 +164,77 @@ describe('orthogonal queues and stacks', () => {
     const { r } = await setup({ camera: 'perspective' }, m);
     expect(r.scene.nodeById.get('s').orthogonal).toBe(true);
     expect(r.scene.nodeById.get('q').orthogonal).toBe(false);
+  });
+});
+
+describe('camera stability', () => {
+  const view = (r) => ({ pos: r.camera.position.clone(), target: r._camTarget.clone(), zoom: r.camera.zoom });
+  const same = (a, b) => {
+    expect(a.pos.distanceTo(b.pos)).toBeCloseTo(0, 3);
+    expect(a.target.distanceTo(b.target)).toBeCloseTo(0, 3);
+    expect(a.zoom).toBeCloseTo(b.zoom, 5);
+  };
+  /** what OrbitControls does when the user drags: move the camera, then report 'start' */
+  const userMoves = (r, dx = 120) => {
+    r._userMoved = true;
+    r.camera.position.x += dx;
+    r._camTarget.x += dx;
+  };
+
+  it('keeps a user-moved view through relayouts, layer changes and resizes', async () => {
+    const { viz, r } = await setup({ camera: 'perspective' });
+    userMoves(r);
+    const before = view(r);
+    await viz.relayout({ direction: 'RIGHT' });
+    same(view(r), before);
+    viz.layers.explode(2);
+    same(view(r), before);
+    r.ctx.container = { clientWidth: 1200, clientHeight: 500 };
+    r.resize();
+    same(view(r), before);
+    // the top view keeps its vertical extent and follows the new aspect
+    expect((r.ortho.right - r.ortho.left) / (r.ortho.top - r.ortho.bottom)).toBeCloseTo(1200 / 500, 5);
+  });
+  it('refits on resize until the user moves the camera, and fit() resets', async () => {
+    const { r } = await setup();
+    const fit = vi.spyOn(r, 'fit');
+    r.ctx.container = { clientWidth: 900, clientHeight: 400 };
+    r.resize();
+    expect(fit).toHaveBeenCalledTimes(1);
+    userMoves(r);
+    r.ctx.container = { clientWidth: 700, clientHeight: 400 };
+    r.resize();
+    expect(fit).toHaveBeenCalledTimes(1);
+    r.fit();
+    expect(r._userMoved).toBe(false);
+  });
+  it('each camera keeps its own view across switches', async () => {
+    const { r } = await setup({ camera: 'orthographic' });
+    userMoves(r, 50);
+    const top = view(r);
+    r.setCamera('perspective');
+    userMoves(r, -80);
+    const persp = view(r);
+    r.setCamera('orthographic');
+    same(view(r), top);
+    r.setCamera('perspective');
+    same(view(r), persp);
+  });
+  it('a focused node that stays put does not move the camera on updates', async () => {
+    const { viz, r, c } = await setup({ camera: 'perspective', transition: 100 });
+    viz.focus('api');
+    c.advance(200);
+    userMoves(r, 30); // orbit away from the focus distance
+    const before = view(r);
+    viz.op('frames', 'push', 'x'); // live item updates rebuild the scene
+    c.advance(200);
+    same(view(r), before);
+    // when the node moves, the camera shifts with it and keeps its offset
+    await viz.relayout({ direction: 'RIGHT' });
+    c.advance(200);
+    const api = r.scene.nodeById.get('api');
+    const offset = before.pos.clone().sub(before.target);
+    expect(r.camera.position.clone().sub(r._camTarget).distanceTo(offset)).toBeCloseTo(0, 3);
+    expect(r.picks.at(-1).world.distanceTo(r._pos(api.x, api.y, api.z))).toBeCloseTo(0, 3);
   });
 });

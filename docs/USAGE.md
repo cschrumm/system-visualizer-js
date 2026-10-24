@@ -237,7 +237,7 @@ has no layers at all, one implicit layer is created.
 | `width`, `height`, `depth` | number | override the kind's size (world units) |
 | `x`, `y`, `pinned` | number, boolean | fixed center for the `manual` engine, or pinned in other engines |
 | `longRunning` | boolean | draws the node as a long-running process (pulse ring) |
-| `orthogonal` | boolean | queues and stacks only: in the 3D perspective view the node stands upright, at a right angle to its layer plane ([section 10](#101-orthogonal-queues-and-stacks)) |
+| `orthogonal` | boolean | queues and stacks only: in the 3D perspective view the item boxes (frames, slots) stand at a right angle on top of the base box ([section 10](#101-orthogonal-queues-and-stacks)) |
 | `material` | string | name of a material in `advanced.materials` ([section 4.8](#48-lights-materials-and-shadow)) |
 | `ports` | array | see [ports](#44-ports) |
 | `style` | object | per-node style, see [styles](#47-styles) |
@@ -257,7 +257,7 @@ Built-in node kinds:
 | `storage` | box | object storage |
 | `queue` | bar with slots | primitive: `items`, `capacity`, `deadLetter` |
 | `topic` (alias `bus`) | long bar | primitive: `partitions`; fans out to subscribers |
-| `stack` | frame stack | primitive: `items`, `capacity` (visible frames, default 6) |
+| `stack` | frame stack | primitive: `items`, `capacity` (optional, fixed frame slots) |
 | `tree` | rounded box with a tidy tree inside | primitive: `items` (nested or path strings), `collapsed` |
 | `box` | box | a collapsed group drawn as a node |
 | `generic` | box | fallback for unknown kinds in loose mode |
@@ -671,8 +671,9 @@ group's `layout` object; `layout=<engine>` is accepted as an alias of `engine`.
 ### 5.5 Primitive items
 
 - `queue`, `stack`: `items=[a, b]` pre-fills the structure. The bare flag
-  `orthogonal` makes the node stand upright in the 3D perspective view
-  (`queue orders capacity=8 orthogonal`, or for all of them `style queue orthogonal`).
+  `orthogonal` stands the item boxes upright on the base box in the 3D
+  perspective view (`queue orders orthogonal`, or for all of them
+  `style queue orthogonal`). `capacity=N` is optional.
 - `tree`: items are path strings (`items=[app, app/db, app/db/pool]`), which
   the tree micro layout expands into nested nodes. Nested JSON objects
   `{ id, label, children }` work as well.
@@ -999,8 +1000,8 @@ The graph emits `change` events with `structural: true | false`.
 
 | Primitive | Fields | Operations |
 |---|---|---|
-| `stack` | `items`, `capacity` (visible frames, default 6) | `push(item)`, `pop()`, `peek()`, `clear()` |
-| `queue` | `items`, `capacity`, `deadLetter` | `enqueue(item)`, `dequeue()`, `peek()`, `clear()` |
+| `stack` | `items`, `capacity` (optional) | `push(item)`, `pop()`, `peek()`, `clear()` |
+| `queue` | `items`, `capacity` (optional), `deadLetter` | `enqueue(item)`, `dequeue()`, `peek()`, `clear()` |
 | `topic` / `bus` | `partitions` | `publish(item)` (fans out), `enqueue` (alias), `dequeue` (no-op) |
 | `tree` | `items` (nested `{ id, label, children }` or path strings), `collapsed` | `insert(item, parentId?)`, `remove(id)`, `expand(id)`, `collapse(id)`, `toggle(id)` |
 | `box` | `children` | `viz.expand / collapse / toggle` |
@@ -1032,27 +1033,37 @@ Items can be any value; strings become `{ id, label }`. Behaviour worth knowing:
 By default a queue's slots and a stack's frames lie on the node's top face,
 flat on the layer plane, which is what the top view shows. With
 `orthogonal: true` (DSL flag `orthogonal`, or `style queue orthogonal` /
-`style stack orthogonal` for every node of the kind), the node stands
-**upright, at a right angle to its layer plane**, in the 3D perspective view:
+`style stack orthogonal` for every node of the kind), the item boxes stand
+**at a right angle to the base box, on top of it**, in the 3D perspective view.
+The base box itself still lies on its layer plane.
 
-- the body becomes a panel as wide as the node, rising to the node's `height`,
-  standing on the center line of its footprint;
-- a stack's frames climb upward from the plane, with the top of the stack on top;
-- a queue's slot row stands up with the header above it;
-- a translucent footprint plate stays on the plane so edges still end at the node;
-- the label sits above the panel.
+- A stack's frames are stacked upward from the base's top face, bottom frame
+  first, so the top of the stack is highest and pushes make the tower taller.
+- A queue's slots stand up on the base as a row of upright boxes.
+- The label stays on the base.
 
 The option only affects the perspective camera of the three.js renderer. The
-top (orthographic) view and the SVG renderer draw the node flat as before,
-because seen from above an upright panel would only show its edge.
+top (orthographic) view and the SVG renderer draw the items flat as before,
+because seen from above upright boxes would only show their edges.
 `viz.renderer.setCamera()` switches the drawing with the camera. Layout is
-unchanged: the node keeps its footprint, so switching never moves other nodes.
+unchanged, so switching never moves other nodes.
 Kinds registered with the stack or queue micro layout support the option too;
 it is ignored on other kinds.
 
 ```json
-{ "id": "frames", "kind": "stack", "capacity": 6, "items": ["main", "handle"], "orthogonal": true }
+{ "id": "frames", "kind": "stack", "items": ["main", "handle"], "orthogonal": true }
 ```
+
+**`capacity` is optional** on queues and stacks:
+
+| | with `capacity` | without `capacity` |
+|---|---|---|
+| stack | fixed height of `capacity` frame slots; older frames beyond it are hidden and counted in `meta.hidden` | grows with its frames (up to 12 drawn, the rest counted) |
+| queue | one slot per unit of capacity (up to 12), empty ones drawn as ghosts; `enqueue` past it overflows to `deadLetter` | unbounded: one slot per item (up to 12, the rest in `meta.overflow`), a single ghost slot when empty; never overflows |
+
+A node without `capacity` changes size as items arrive, which triggers a
+relayout. Give it a `capacity` when it receives a lot of live traffic and you
+want the layout to stay still.
 
 ---
 
@@ -1115,15 +1126,15 @@ const viz = createSystemViz(el, { renderer: threeRenderer({ camera: 'perspective
 | `interactive` | true | picking: click selects, pointer move hovers |
 | `picking` | model's `view.picking` | click also points the camera at the node; Escape goes back (see below) |
 | `maxParticles` | 5000 | instanced particle pool |
-| `autoFit` | true | fit the camera after every layout |
+| `autoFit` | true | fit the camera to the first layout (later layouts keep the camera where it is) |
 | `transition` | 400 | ms for animated moves |
 | `createRenderer(canvas)` | WebGLRenderer | inject a renderer, for example a WebGPURenderer. No custom shaders are used |
 
 Nodes are drawn with one `InstancedMesh` per shape and material, edges as merged line
 geometry (or tubes for edges with a `material`), particles as one instanced mesh, items (frames, slots, tree nodes)
 as small instanced boxes. Selection highlights the node with the theme's
-`selection` color. With the perspective camera, `orthogonal` queues and
-stacks stand upright on their layer plane ([section 10.1](#101-orthogonal-queues-and-stacks)).
+`selection` color. With the perspective camera, the frames and slots of
+`orthogonal` queues and stacks stand upright on their base box ([section 10.1](#101-orthogonal-queues-and-stacks)).
 A `RectAreaLight` makes the renderer load `RectAreaLightUniformsLib` from
 `three/addons` once (WebGL only).
 
@@ -1147,9 +1158,24 @@ list (`viz.renderer.picks`, entries `{ id, x, y, z }`). Escape pops the list
 and flies back to the previous pick, and from the first pick back to the
 fitted overview. A click that ends an orbit drag does not pick, Escape typed
 into a form field is ignored, and with several visualizations on one page
-Escape applies to the one picked last. After a relayout or resize the camera
-follows the focused node to its new position. `viz.focus(id)` and
-`viz.unfocus()` do the same from code, with or without `picking`.
+Escape applies to the one picked last. `viz.focus(id)` and `viz.unfocus()` do
+the same from code, with or without `picking`.
+
+Camera stability. The camera only moves when you ask it to:
+
+- `fit()` (and the first layout, with `autoFit`) frames the whole scene.
+- Until the user orbits, pans, zooms or picks, a resize refits the scene to the
+  new size. After that, resizes keep the view: the perspective camera stays
+  put and the top view keeps its scale.
+- Relayouts, live structural updates, item operations, theme changes and
+  layer operations (`explode`, `stack`, `collapse`) never move a camera the
+  user has moved.
+- With a focused node, the camera shifts only by however far that node moved,
+  keeping the user's orbit angle, distance and zoom. Item updates that leave
+  the node in place do not touch the camera.
+- `setCamera()` switches between the two cameras, and each one keeps its own
+  view. Switching back returns to where that camera was.
+- Starting to drag cancels a running camera flight.
 
 ### 12.2 SVG renderer
 

@@ -1,11 +1,12 @@
-# Orthogonal queues and stacks: switch the camera to "perspective" to see them stand up.
+# Orthogonal queues and stacks: switch the camera to "perspective" to see their
+# slots and frames stand upright on the base box. capacity is optional.
 layer services z=0 "Services"
 layer data z=1 "Data"
 
 service api "Orders API" @services
 queue orders "orders" capacity=8 items=[o1, o2, o3] orthogonal @services
 service worker "Order worker" long-running @services
-stack frames "worker stack" capacity=5 items=[main, handle, persist] orthogonal @services
+stack frames "worker stack" items=[main, handle, persist] orthogonal @services
 database db "Postgres" material=glass @data
 
 api -> orders : publish

@@ -137,7 +137,10 @@ function escapeHtml(s) {
 }
 
 // ------------------------------------------------------------------ controls
-for (const id of ['renderer', 'camera', 'layerMode', 'theme']) $(id).onchange = build;
+for (const id of ['renderer', 'layerMode']) $(id).onchange = build;
+// switching the camera or theme keeps the viz (and the camera views) instead of rebuilding it
+$('camera').onchange = () => (state.viz?.renderer?.setCamera ? state.viz.renderer.setCamera($('camera').value) : build());
+$('theme').onchange = () => (state.viz ? state.viz.setTheme($('theme').value) : build());
 $('engine').onchange = () => state.viz.relayout({ engine: $('engine').value });
 $('direction').onchange = () => state.viz.relayout({ direction: $('direction').value });
 $('explode').onclick = () => state.viz.layers.explode(2.5);
@@ -239,12 +242,13 @@ function check(text, source) {
   return result.valid ? result.model : null;
 }
 
-function applyModel(model, source) {
+/** Show a model; `keepCamera` skips framing it (edits of the model on screen). */
+function applyModel(model, source, keepCamera = false) {
   // the live stream targets the server's model, so pause it for other models
   if (state.disconnect) disconnect();
   state.custom = true;
   state.model = model;
-  state.viz.load(model).then(() => state.viz.fit()).catch((e) => log(`load error: ${e.message}`, 'error'));
+  state.viz.load(model).then(() => keepCamera || state.viz.fit()).catch((e) => log(`load error: ${e.message}`, 'error'));
   log(`loaded ${source}`);
 }
 
@@ -290,7 +294,10 @@ $('dsl').addEventListener('keydown', (e) => {
 });
 $('apply').onclick = () => {
   const model = check($('dsl').value, 'editor');
-  if (model) applyModel(model, 'editor');
+  if (!model) return;
+  // an edit of the model on screen keeps the camera; a newly pasted model is framed
+  const shown = state.viz.graph.nodes;
+  applyModel(model, 'editor', (model.nodes ?? []).some((n) => shown.has(n.id)));
 };
 $('reset').onclick = async () => {
   state.model = await fetch('/api/model').then((r) => r.json());

@@ -8,6 +8,7 @@ import { installBuiltinPrimitives, applyPrimitiveOp } from './primitives/index.j
 import { TrafficEngine, defaultColorizeNode } from './traffic/engine.js';
 import { createSource, installBuiltinSources } from './adapters/index.js';
 import { svgRenderer, renderToString } from './svg/index.js';
+import { stackMicroLayout, queueMicroLayout } from './layout/micro/index.js';
 
 /**
  * @typedef {import('./layout/scene.js').PositionedScene} PositionedScene
@@ -283,7 +284,11 @@ export class SystemViz extends Emitter {
     });
   }
 
-  /** Cheap path for item changes (push/pop/enqueue): recompute micro layouts in place. */
+  /**
+   * Cheap path for item changes (push/pop/enqueue): recompute micro layouts in
+   * place. A queue or stack without `capacity` grows with its items, so when
+   * one changes size it needs a real relayout instead.
+   */
   _refreshItems() {
     if (!this.scene) return;
     let changed = false;
@@ -293,6 +298,11 @@ export class SystemViz extends Emitter {
       const kind = this.registry.getKind(model.kind);
       if (!kind.layout) continue;
       const size = computeNodeSize(model, this.registry, this.scene.options);
+      const grows = kind.layout === stackMicroLayout || kind.layout === queueMicroLayout;
+      if (grows && this.autoLayout && (size.width !== n.width || size.height !== n.height)) {
+        this._scheduleLayout();
+        return;
+      }
       n.items = size.items;
       n.meta = size.meta;
       n.data = model;

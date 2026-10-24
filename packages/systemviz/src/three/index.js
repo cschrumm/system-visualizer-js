@@ -268,8 +268,12 @@ export class ThreeRendererInstance {
     /** @type {Set<string>} nodes whose color must be recomputed even without traffic stats */
     this._recolor = new Set();
     this._fitRequested = false;
-    /** @type {{ id: string, x: number, y: number, z: number }[]} pick history, last entry is the focused node */
+    /** @type {{ id: string, x: number, y: number, z: number, world?: Vector3 }[]} pick history, last entry is the focused node */
     this.picks = [];
+    /** true once the user orbits, pans or zooms (or picks): from then on resizes, layer and camera switches keep the view */
+    this._userMoved = false;
+    /** @type {Map<any, Vector3>} look-at point of each camera when it was switched away from */
+    this._savedTargets = new Map();
     /** point the camera looks at (OrbitControls' target when controls are on) */
     this._camTarget = new Vector3();
     /** @type {{ camera: any, fromPos: Vector3, toPos: Vector3, fromTarget: Vector3, toTarget: Vector3, fromZoom: number, toZoom: number, start: number, duration: number } | null} */
@@ -433,8 +437,8 @@ export class ThreeRendererInstance {
       this._fitRequested = false;
     }
     if (this._selected) this.select(this._selected);
-    // the focused node may have moved
-    if (this.picks.length) this._focusCamera(this.picks[this.picks.length - 1], animate);
+    // the focused node may have moved: follow it, keeping the user's angle and distance
+    this._followPick(animate);
   }
 
   /** @param {PositionedScene} scene */
@@ -552,6 +556,10 @@ export class ThreeRendererInstance {
     if (items.length) {
       const solid = items.filter((x) => !x.it.ghost);
       const ghosts = items.filter((x) => x.it.ghost);
+      // upright items stand on the base box: the lowest item edge of each node rests on its top face
+      /** @type {Map<string, number>} */
+      const floor = new Map();
+      for (const { n, it } of items) if (this._isUpright(n)) floor.set(n.id, Math.max(floor.get(n.id) ?? -Infinity, it.y + it.height / 2));
       for (const [list, material] of [[solid, this.itemMaterial], [ghosts, this.ghostMaterial]]) {
         if (!list.length) continue;
         const mesh = new InstancedMesh(/** @type {BufferGeometry} */ (this.geometries.get('box')), /** @type {any} */ (material), list.length);
@@ -560,9 +568,9 @@ export class ThreeRendererInstance {
         list.forEach(({ n, it }, i) => {
           const d = it.depth ?? 6;
           if (this._isUpright(n)) {
-            // on the panel's front face: the micro layout's y axis becomes elevation
-            const p = this._pos(n.x + it.x, n.y + n.depth / 2 + d / 2 + 0.5, n.z);
-            p.y += n.height / 2 - it.y;
+            // at a right angle to the base: the micro layout's y axis becomes height above the base box
+            const p = this._pos(n.x + it.x, n.y, n.z);
+            p.y += n.depth + (/** @type {number} */ (floor.get(n.id)) - it.y) + 0.5;
             this._tmpMatrix.compose(p, this._tmpQuat.identity(), this._tmpScale.set(it.width, it.height, d));
           } else {
             const p = this._pos(n.x + it.x, n.y + it.y, n.z);
@@ -592,17 +600,6 @@ export class ThreeRendererInstance {
         this.root.add(lines);
         this.disposables.push(lines);
       }
-    }
-
-    // footprints under upright queues and stacks, so edges still end on something
-    for (const n of scene.nodes) {
-      if (!this._isUpright(n)) continue;
-      const plate = new Mesh(this.geometries.get('plane'), new MeshBasicMaterial({ color: new Color(n.style.color), transparent: true, opacity: 0.3, depthWrite: false }));
-      plate.scale.set(n.width, 1, n.height);
-      plate.position.copy(this._pos(n.x, n.y, n.z)).y += 0.5;
-      plate.userData = { type: 'footprint', shape: 'plane', id: n.id, base: { x: n.x, y: n.y, z: n.z }, lift: 0.5 };
-      groupFor(n.layer).add(plate);
-      this.disposables.push(plate);
     }
 
     // pulse rings for long-running services
@@ -639,11 +636,8 @@ export class ThreeRendererInstance {
           }
         } else {
           const isPrimitive = (n.items?.length ?? 0) > 0 || n.kind === 'queue' || n.kind === 'stack' || n.kind === 'tree';
-          if (this._isUpright(n)) this._addLabel(n.id, label, n.x, n.y, n.z, n.height + 14, theme.text, groupFor(n.layer), 'center');
-          else {
-            const ly = isPrimitive ? n.y - n.height / 2 + 10 : n.y;
-            this._addLabel(n.id, label, n.x, ly, n.z, n.depth + 2, isPrimitive ? theme.text : color, groupFor(n.layer), 'center');
-          }
+          const ly = isPrimitive ? n.y - n.height / 2 + 10 : n.y;
+          this._addLabel(n.id, label, n.x, ly, n.z, n.depth + 2, isPrimitive ? theme.text : color, groupFor(n.layer), 'center');
         }
       }
     }
@@ -756,14 +750,6 @@ export class ThreeRendererInstance {
    * @param {InstancedMesh} mesh @param {number} i @param {PositionedNode} n @param {number} x @param {number} y @param {number} z
    */
   _setNodeMatrix(mesh, i, n, x, y, z) {
-    if (this._isUpright(n)) {
-      // a panel standing on the layer plane: footprint width x depth, rising to the node's height
-      const p = this._pos(x, y, z, this._tmpPos);
-      p.y += n.height / 2;
-      this._tmpMatrix.compose(p, this._tmpQuat.identity(), this._tmpScale.set(n.width, n.height, n.depth));
-      mesh.setMatrixAt(i, this._tmpMatrix);
-      return;
-    }
     const p = this._pos(x, y, z, this._tmpPos);
     p.y += n.depth / 2;
     const q = this._tmpQuat.identity();
@@ -774,9 +760,10 @@ export class ThreeRendererInstance {
   }
 
   /**
-   * Whether a node is drawn standing at a right angle to its layer plane: an
-   * `orthogonal` queue or stack, and only under the perspective camera (the top
-   * view would show just its edge).
+   * Whether a node's items (queue slots, stack frames) stand at a right angle on
+   * top of its base box: an `orthogonal` queue or stack, and only under the
+   * perspective camera (the top view would show just their edges). The base box
+   * itself always lies on the layer plane.
    * @param {PositionedNode} n
    */
   _isUpright(n) {
@@ -889,11 +876,14 @@ export class ThreeRendererInstance {
 
   // ------------------------------------------------------------- camera
 
+  /** Frame the whole scene with both cameras; also forgets the user's own view. */
   fit() {
     if (!this.scene) {
       this._fitRequested = true;
       return;
     }
+    this._userMoved = false;
+    this._savedTargets.clear();
     const b = boundsInfo(this.scene.bounds);
     const w = Math.max(1, b.width);
     const h = Math.max(1, b.height);
@@ -919,12 +909,28 @@ export class ThreeRendererInstance {
     const target = new Vector3(b.cx, this._elev(b.cz), b.cy);
     const margin = 1.15;
     const bounds = /** @type {PositionedScene} */ (this.scene).bounds;
-    const radius = Math.max(Math.max(1, b.width), Math.max(1, b.height), (bounds.maxZ - bounds.minZ) * 1.2) * 0.7;
-    const dist = radius / Math.tan((this.persp.fov * Math.PI) / 360) * margin;
+    // the perspective camera looks down at 45 degrees from the front: back it off
+    // until every corner of the scene's box (node tops included) is in view
+    const tan = Math.tan((this.persp.fov * Math.PI) / 360);
+    const aspect = this.width / this.height || 1;
+    const dir = new Vector3(0, Math.SQRT1_2, Math.SQRT1_2);
+    const up = new Vector3(0, Math.SQRT1_2, -Math.SQRT1_2);
+    const corner = new Vector3();
+    let dist = 1;
+    for (const x of [bounds.minX, bounds.maxX]) {
+      for (const y of [bounds.minY, bounds.maxY]) {
+        for (const e of [this._elev(bounds.minZ), this._elev(bounds.maxZ) + 60]) {
+          corner.set(x, e, y).sub(target);
+          const ahead = corner.dot(dir);
+          dist = Math.max(dist, ahead + (Math.abs(corner.x) * margin) / (tan * aspect), ahead + (Math.abs(corner.dot(up)) * margin) / tan);
+        }
+      }
+    }
+    const offset = dist * Math.SQRT1_2;
     return {
       target,
       ortho: target.clone().add(new Vector3(0, 2000, 0)),
-      persp: target.clone().add(new Vector3(0, dist * 0.75, dist * 0.75)),
+      persp: target.clone().add(new Vector3(0, offset, offset)),
     };
   }
 
@@ -939,7 +945,10 @@ export class ThreeRendererInstance {
     camera.zoom = zoom;
     camera.lookAt(target);
     camera.updateProjectionMatrix();
-    if (camera !== this.camera) return;
+    if (camera !== this.camera) {
+      this._savedTargets.set(camera, target.clone());
+      return;
+    }
     this._camTarget.copy(target);
     if (this.controls) {
       this.controls.target?.copy?.(target);
@@ -994,7 +1003,7 @@ export class ThreeRendererInstance {
   /**
    * Point the active camera at a picked node: the top view centers and zooms
    * on it, the perspective camera keeps its viewing direction and moves closer.
-   * @param {{ id: string, x: number, y: number, z: number }} pick
+   * @param {{ id: string, x: number, y: number, z: number, world?: Vector3 }} pick
    * @param {boolean} [animate]
    */
   _focusCamera(pick, animate = true) {
@@ -1004,6 +1013,7 @@ export class ThreeRendererInstance {
     const size = Math.max(n?.width ?? 0, n?.height ?? 0, 40);
     const extent = size * 4;
     const target = this._pos(pick.x, pick.y, pick.z);
+    pick.world = target.clone();
     if (this.camera === this.ortho) {
       const zoom = Math.max(1, Math.min(this.ortho.right - this.ortho.left, this.ortho.top - this.ortho.bottom) / extent);
       this._moveCamera(target, target.clone().add(new Vector3(0, 2000, 0)), zoom, animate);
@@ -1015,9 +1025,35 @@ export class ThreeRendererInstance {
     this._moveCamera(target, target.clone().add(dir.normalize().multiplyScalar(dist)), this.persp.zoom, animate);
   }
 
-  /** Jump back to the current pick after something reset the view. */
-  _refocus() {
-    if (this.picks.length) this._focusCamera(this.picks[this.picks.length - 1], false);
+  /**
+   * After a relayout or a layer change, shift the camera by however far the
+   * focused node moved. Orbit angle, distance and zoom stay as the user left them,
+   * and nothing moves when the node stayed put (live updates rebuild the scene often).
+   * @param {boolean} [animate]
+   */
+  _followPick(animate = false) {
+    const pick = this.picks[this.picks.length - 1];
+    if (!pick || !this.scene) return;
+    const n = this.scene.nodeById.get(pick.id) ?? this.scene.groupById.get(pick.id);
+    if (!n) return;
+    Object.assign(pick, { x: n.x, y: n.y, z: n.z });
+    const now = this._pos(n.x, n.y, n.z);
+    if (!pick.world) {
+      pick.world = now;
+      return;
+    }
+    const delta = now.clone().sub(pick.world);
+    pick.world = now;
+    if (delta.lengthSq() < 1e-6) return;
+    const tw = this._camTween;
+    if (tw && tw.camera === this.camera) {
+      // still flying there: retarget the flight
+      tw.toPos.add(delta);
+      tw.toTarget.add(delta);
+      return;
+    }
+    const target = (this.controls?.target ?? this._camTarget).clone().add(delta);
+    this._moveCamera(target, this.camera.position.clone().add(delta), this.camera.zoom, animate);
   }
 
   /** Fly back to the fitted overview. */
@@ -1037,6 +1073,7 @@ export class ThreeRendererInstance {
     if (!n) return this.picks.map((p) => p.id);
     if (this.picks[this.picks.length - 1]?.id !== id) this.picks.push({ id, x: n.x, y: n.y, z: n.z });
     lastPicked = this;
+    this._userMoved = true;
     this._focusCamera(this.picks[this.picks.length - 1]);
     return this.picks.map((p) => p.id);
   }
@@ -1049,13 +1086,17 @@ export class ThreeRendererInstance {
     this.picks.pop();
     const prev = this.picks[this.picks.length - 1];
     if (prev) this._focusCamera(prev);
-    else this._homeCamera();
+    else {
+      this._userMoved = false;
+      this._homeCamera();
+    }
     return this.picks.map((p) => p.id);
   }
 
   /** Clear the pick list and return to the overview. */
   clearPicks() {
     this.picks.length = 0;
+    this._userMoved = false;
     this._homeCamera();
     return [];
   }
@@ -1076,18 +1117,38 @@ export class ThreeRendererInstance {
     this.renderer?.setSize?.(w, h, false);
     this.persp.aspect = w / h;
     this.persp.updateProjectionMatrix();
-    this.fit();
-    this._refocus();
+    if (!this._userMoved) {
+      this.fit();
+      return;
+    }
+    // keep the user's view: the top view keeps its vertical extent and widens or narrows
+    const halfH = (this.ortho.top - this.ortho.bottom) / 2;
+    this.ortho.left = -halfH * (w / h);
+    this.ortho.right = halfH * (w / h);
+    this.ortho.updateProjectionMatrix();
   }
 
   /** @param {'orthographic' | 'perspective'} kind */
   setCamera(kind) {
-    this.camera = kind === 'perspective' ? this.persp : this.ortho;
-    if (this.controls) this.controls.object = this.camera;
-    // orthogonal queues and stacks stand up only in the perspective view
+    const next = kind === 'perspective' ? this.persp : this.ortho;
+    if (next === this.camera) return;
+    // each camera keeps its own view: remember where this one looks, restore the other's
+    this._savedTargets.set(this.camera, (this.controls?.target ?? this._camTarget).clone());
+    this._camTween = null;
+    this.camera = next;
+    if (this.controls) this.controls.object = next;
+    // orthogonal queue and stack items stand up only in the perspective view
     if (this.scene?.nodes.some((n) => n.orthogonal)) this.setScene(this.scene, { animate: false });
-    this.fit();
-    this._refocus();
+    if (!this.scene) return;
+    const saved = this._savedTargets.get(next);
+    if (!saved) {
+      this.fit();
+      return;
+    }
+    this._applyView(next, saved, next.position.clone(), next.zoom);
+    // a node picked with the other camera: look at it from this one too
+    const pick = this.picks[this.picks.length - 1];
+    if (pick?.world && pick.world.distanceToSquared(saved) > 1e-6) this._focusCamera(pick, false);
   }
 
   async _setupControls() {
@@ -1100,6 +1161,11 @@ export class ThreeRendererInstance {
     this.controls = new Controls(this.camera, this.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.1;
+    // the user takes over: cancel fly-tos and keep their view from now on
+    this.controls.addEventListener?.('start', () => {
+      this._userMoved = true;
+      this._camTween = null;
+    });
   }
 
   // ------------------------------------------------------------ picking
@@ -1178,8 +1244,7 @@ export class ThreeRendererInstance {
     this.layerMode = mode;
     this.layerFactor = opts.factor ?? 2;
     if (this.scene) this.setScene(this.scene, { animate: false });
-    this.fit();
-    this._refocus();
+    if (!this._userMoved) this.fit();
   }
 
   /** @param {string | null} id */

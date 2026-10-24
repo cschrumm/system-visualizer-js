@@ -1,7 +1,7 @@
 # The systemviz DSL in detail
 
 This is the full reference for the systemviz DSL, with the advanced features
-covered in depth: lights, materials, shadows, upright (orthogonal) queues and
+covered in depth: lights, materials, shadows, orthogonal queues and
 stacks, pick navigation and validation. It also covers the JSON Schema that is
 published for the model. [USAGE.md](USAGE.md) is the general guide to the
 library; this document goes deeper on the language.
@@ -310,24 +310,31 @@ to the scene after every layout.
 ## 5. Orthogonal queues and stacks
 
 By default a queue's slots and a stack's frames lie on the node's top face,
-flat on the layer plane. With **`orthogonal`**, the node stands **upright, at
-a right angle to the plane its layer lies on**:
+flat on the layer plane. With **`orthogonal`**, those item boxes stand **at a
+right angle to the base box, on top of it**. The base box itself does not
+change: it still lies on its layer plane, and edges still end at it.
 
-- the body becomes a panel as wide as the node, rising to the node's `height`;
-- a stack's frames climb from the plane, with the top of the stack on top;
-- a queue's slot row stands up, with the header above it;
-- a translucent footprint plate stays on the plane, so edges still end at the node;
-- the label sits above the panel.
+- A stack's frames are stacked upward from the base's top face: the bottom
+  frame rests on the base and the top of the stack is highest, so pushing
+  makes the tower taller.
+- A queue's slots stand up on the base as a row of upright boxes, with the head
+  of the queue on the exit side.
+- The label stays on the base.
 
 This only applies to the **3D perspective camera** of the three.js renderer.
-The top (orthographic) view and the SVG renderer draw the node flat, because
-seen from above an upright panel would only show its edge. Switching the
-camera (`viz.renderer.setCamera('perspective')`) redraws the node to match.
+The top (orthographic) view and the SVG renderer draw the items flat, because
+seen from above upright boxes would only show their edges. Switching the
+camera (`viz.renderer.setCamera('perspective')`) redraws the items to match.
 The layout is the same either way, so switching never moves other nodes.
+
+`capacity` is optional on both kinds. With it, the stack has that many frame
+slots and the queue shows its free room as ghost slots (and `enqueue` past it
+overflows to the `deadLetter` node). Without it, the queue is unbounded and
+both kinds simply draw their items, up to 12, growing as items arrive.
 
 | Where | DSL | JSON |
 |---|---|---|
-| one node | `stack frames capacity=6 orthogonal` | `{ "id": "frames", "kind": "stack", "orthogonal": true }` |
+| one node | `stack frames orthogonal` | `{ "id": "frames", "kind": "stack", "orthogonal": true }` |
 | every queue | `style queue orthogonal` | `"styles": { "queue": { "orthogonal": true } }` |
 | one node via style | `style #orders orthogonal` | `"styles": { "#orders": { "orthogonal": true } }` |
 | switch one off | `queue q orthogonal=false` | `{ "id": "q", "orthogonal": false }` |
@@ -590,8 +597,8 @@ style stack material=cel
 ```
 
 Once it is loaded, try `viz.op('frames', 'push', 'retry')` and
-`viz.op('orders', 'dequeue')` in the console. The upright stack grows upward
-and the queue drains from the head.
+`viz.op('orders', 'dequeue')` in the console. The stack's tower grows upward
+from its base box and the queue drains from the head.
 
 ### Example 4: debug and stylized looks
 

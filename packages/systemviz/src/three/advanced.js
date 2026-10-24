@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { ENUM_VALUES } from '../model/advanced.js';
+import { ENUM_VALUES, resolveAdvanced } from '../model/advanced.js';
+import { boundsInfo } from '../layout/scene.js';
 import {
   AmbientLight,
   DirectionalLight,
@@ -110,4 +111,114 @@ export function shadowMapType(type) {
   if (type === 'basic') return BasicShadowMap;
   if (type === 'vsm') return VSMShadowMap;
   return PCFShadowMap;
+}
+
+// ------------------------------------------- renderer setup from model.advanced
+
+/** @typedef {import('./index.js').ThreeRendererInstance} R */
+
+/** @type {Promise<void> | null} loading the RectAreaLight tables (once per page) */
+let rectAreaReady = null;
+
+/**
+ * Rebuild lights, named materials and shadow settings when `model.advanced` changed.
+ * @param {R} r
+ */
+export function applyAdvanced(r) {
+  const raw = r.ctx.viz?.graph?.meta?.advanced;
+  const key = JSON.stringify(raw ?? null);
+  if (key === r._advancedKey) return;
+  r._advancedKey = key;
+  const adv = resolveAdvanced(raw);
+  r.advanced = adv;
+  for (const obj of [...r.lights.children]) {
+    obj.removeFromParent();
+    /** @type {any} */ (obj).dispose?.();
+  }
+  for (const m of r.materials.values()) m.dispose();
+  r.materials = new Map(adv.materials.map((spec) => [spec.name, createMaterial(spec)]));
+  r.defaultMaterial = r.materials.values().next().value ?? r.nodeMaterial;
+  const shadows = r.shadows;
+  for (const spec of adv.lights) {
+    const light = /** @type {any} */ (createLight(spec));
+    if (shadows && spec.castShadow && light.shadow) {
+      light.castShadow = true;
+      light.shadow.mapSize.set(adv.shadow.mapSize, adv.shadow.mapSize);
+      light.shadow.bias = adv.shadow.bias;
+      light.shadow.normalBias = adv.shadow.normalBias;
+      light.shadow.radius = adv.shadow.radius;
+    }
+    r.lights.add(light);
+    if (light.target) r.lights.add(light.target);
+  }
+  if (adv.lights.some((l) => l.type === 'RectAreaLight')) initRectAreaLights(r);
+  if (r.renderer?.shadowMap) {
+    r.renderer.shadowMap.enabled = shadows;
+    r.renderer.shadowMap.type = shadowMapType(adv.shadow.type);
+  }
+  // compiled programs depend on the lights and the shadow setup
+  for (const m of [r.nodeMaterial, r.itemMaterial, ...r.materials.values()]) m.needsUpdate = true;
+}
+
+/**
+ * Standard and physical materials need the area-light lookup tables from
+ * three/addons (WebGL only); loaded once, the first time a RectAreaLight appears.
+ * @param {R} r
+ */
+export function initRectAreaLights(r) {
+  if (rectAreaReady || !r.renderer?.isWebGLRenderer) return;
+  rectAreaReady = import('three/addons/lights/RectAreaLightUniformsLib.js')
+    .then((mod) => {
+      mod.RectAreaLightUniformsLib.init();
+      for (const m of r.materials.values()) m.needsUpdate = true;
+    })
+    .catch(() => {});
+}
+
+/**
+ * Named material of a node or edge (`material=` on the element or in its style).
+ * @param {R} r
+ * @param {{ data?: any, style?: Record<string, any> }} el
+ */
+export function materialFor(r, el) {
+  const name = el.data?.material ?? el.style?.material;
+  return name ? r.materials.get(name) : undefined;
+}
+
+/**
+ * Put each light at its anchor (the `at` element, else the scene center) plus its x/y/z offset.
+ * @param {R} r
+ */
+export function placeLights(r) {
+  const scene = r.scene;
+  if (!scene) return;
+  const b = boundsInfo(scene.bounds);
+  const radius = Math.max(b.width, b.height, scene.bounds.maxZ - scene.bounds.minZ) * 0.75 + 50;
+  for (const obj of r.lights.children) {
+    const light = /** @type {any} */ (obj);
+    const spec = light.userData.spec;
+    // ambient and hemisphere lights have no position (a hemisphere light's position is its up direction)
+    if (!spec || light.isAmbientLight || light.isHemisphereLight || light.isLightProbe) continue;
+    const anchor = (spec.at && (scene.nodeById.get(spec.at) ?? scene.groupById.get(spec.at))) || { x: b.cx, y: b.cy, z: b.cz };
+    const target = r._pos(anchor.x, anchor.y, anchor.z);
+    light.position.copy(target).add(new Vector3(spec.x ?? 0, spec.z ?? 0, spec.y ?? 0));
+    if (light.target) {
+      light.target.position.copy(target);
+      light.target.updateMatrixWorld();
+    }
+    // area lights have no target object; they face their anchor
+    if (light.isRectAreaLight && !light.position.equals(target)) light.lookAt(target);
+    if (!light.castShadow) continue;
+    const cam = light.shadow.camera;
+    const dist = light.position.distanceTo(target);
+    if (light.isDirectionalLight) {
+      cam.left = -radius;
+      cam.right = radius;
+      cam.top = radius;
+      cam.bottom = -radius;
+    }
+    cam.near = 1;
+    cam.far = dist + radius * 2;
+    cam.updateProjectionMatrix();
+  }
 }

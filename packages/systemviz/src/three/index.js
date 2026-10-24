@@ -24,8 +24,10 @@ import {
   LineDashedMaterial,
   MeshLambertMaterial,
   MeshBasicMaterial,
-  AmbientLight,
-  DirectionalLight,
+  ShadowMaterial,
+  TubeGeometry,
+  CurvePath,
+  LineCurve3,
   OrthographicCamera,
   PerspectiveCamera,
   WebGLRenderer,
@@ -40,6 +42,8 @@ import { defaultColorizeNode } from '../traffic/engine.js';
 import { boundsInfo } from '../layout/scene.js';
 import { easeInOutCubic, clamp } from '../util/math.js';
 import { luminance } from '../util/color.js';
+import { resolveAdvanced } from '../model/advanced.js';
+import { createLight, createMaterial, shadowMapType } from './advanced.js';
 
 /** @typedef {import('../viz.js').RendererInstance} RendererInstance */
 /** @typedef {import('three').Object3D} Object3D */
@@ -66,15 +70,19 @@ import { luminance } from '../util/color.js';
  * @property {'sprite' | 'none' | ((node: PositionedNode, theme: Theme) => Object3D | null)} [labels]
  * @property {boolean} [layerPlanes]
  * @property {boolean} [arrows]
- * @property {boolean} [shadows]
+ * @property {boolean} [shadows]  overrides the model's `advanced.shadow.enabled`
  * @property {number} [pixelRatio]
  * @property {boolean} [antialias]
  * @property {boolean} [interactive]
+ * @property {boolean} [picking]  click flies the camera to a node, Escape goes back; defaults to the model's `view.picking`
  * @property {number} [maxParticles]
  * @property {boolean} [autoFit]
  * @property {number} [transition]  ms
  * @property {boolean} [alpha]
  */
+
+/** @type {ThreeRendererInstance | null} the renderer Escape applies to when several share a page */
+let lastPicked = null;
 
 const SHAPES = /** @type {const} */ (['box', 'rounded', 'cylinder', 'bar', 'sphere', 'plane', 'hexagon', 'capsule', 'frame']);
 
@@ -190,10 +198,10 @@ export class ThreeRendererInstance {
     this.persp.lookAt(0, 0, 0);
     this.camera = this.options.camera === 'perspective' ? this.persp : this.ortho;
 
-    this.three.add(new AmbientLight(0xffffff, 1.6));
-    const sun = new DirectionalLight(0xffffff, 1.4);
-    sun.position.set(300, 800, 400);
-    this.three.add(sun);
+    /** lights built from `model.advanced` (see `_applyAdvanced`) */
+    this.lights = new Group();
+    this.lights.name = 'lights';
+    this.three.add(this.lights);
 
     /** @type {any} */
     this.renderer = null;
@@ -258,6 +266,105 @@ export class ThreeRendererInstance {
     /** @type {Set<string>} nodes whose color must be recomputed even without traffic stats */
     this._recolor = new Set();
     this._fitRequested = false;
+    /** @type {{ id: string, x: number, y: number, z: number }[]} pick history, last entry is the focused node */
+    this.picks = [];
+    /** point the camera looks at (OrbitControls' target when controls are on) */
+    this._camTarget = new Vector3();
+    /** @type {{ camera: any, fromPos: Vector3, toPos: Vector3, fromTarget: Vector3, toTarget: Vector3, fromZoom: number, toZoom: number, start: number, duration: number } | null} */
+    this._camTween = null;
+    /** @type {Map<string, import('three').Material>} named materials from `model.advanced.materials` */
+    this.materials = new Map();
+    /** @type {import('three').Material} the first named material, else the built-in Lambert one */
+    this.defaultMaterial = this.nodeMaterial;
+    this.advanced = resolveAdvanced(undefined);
+    /** @type {string | null} */
+    this._advancedKey = null;
+    this._applyAdvanced();
+  }
+
+  // ---------------------------------------------------------- advanced
+
+  /** Whether shadows are on: the `shadows` option, else the model's `advanced.shadow.enabled`. */
+  get shadows() {
+    return this.options.shadows ?? Boolean(this.advanced.shadow.enabled);
+  }
+
+  /** Rebuild lights, named materials and shadow settings when `model.advanced` changed. */
+  _applyAdvanced() {
+    const raw = this.ctx.viz?.graph?.meta?.advanced;
+    const key = JSON.stringify(raw ?? null);
+    if (key === this._advancedKey) return;
+    this._advancedKey = key;
+    const adv = resolveAdvanced(raw);
+    this.advanced = adv;
+    for (const obj of [...this.lights.children]) {
+      obj.removeFromParent();
+      /** @type {any} */ (obj).dispose?.();
+    }
+    for (const m of this.materials.values()) m.dispose();
+    this.materials = new Map(adv.materials.map((spec) => [spec.name, createMaterial(spec)]));
+    this.defaultMaterial = this.materials.values().next().value ?? this.nodeMaterial;
+    const shadows = this.shadows;
+    for (const spec of adv.lights) {
+      const light = /** @type {any} */ (createLight(spec));
+      if (shadows && spec.castShadow && light.shadow) {
+        light.castShadow = true;
+        light.shadow.mapSize.set(adv.shadow.mapSize, adv.shadow.mapSize);
+        light.shadow.bias = adv.shadow.bias;
+        light.shadow.normalBias = adv.shadow.normalBias;
+        light.shadow.radius = adv.shadow.radius;
+      }
+      this.lights.add(light);
+      if (light.target) this.lights.add(light.target);
+    }
+    if (this.renderer?.shadowMap) {
+      this.renderer.shadowMap.enabled = shadows;
+      this.renderer.shadowMap.type = shadowMapType(adv.shadow.type);
+    }
+    // compiled programs depend on the lights and the shadow setup
+    for (const m of [this.nodeMaterial, this.itemMaterial, ...this.materials.values()]) m.needsUpdate = true;
+  }
+
+  /**
+   * Named material of a node or edge (`material=` on the element or in its style).
+   * @param {{ data?: any, style?: Record<string, any> }} el
+   */
+  _materialFor(el) {
+    const name = el.data?.material ?? el.style?.material;
+    return name ? this.materials.get(name) : undefined;
+  }
+
+  /** Put each light at its anchor (the `at` element, else the scene center) plus its x/y/z offset. */
+  _placeLights() {
+    const scene = this.scene;
+    if (!scene) return;
+    const b = boundsInfo(scene.bounds);
+    const radius = Math.max(b.width, b.height, scene.bounds.maxZ - scene.bounds.minZ) * 0.75 + 50;
+    for (const obj of this.lights.children) {
+      const light = /** @type {any} */ (obj);
+      const spec = light.userData.spec;
+      // ambient and hemisphere lights have no position (a hemisphere light's position is its up direction)
+      if (!spec || light.isAmbientLight || light.isHemisphereLight) continue;
+      const anchor = (spec.at && (scene.nodeById.get(spec.at) ?? scene.groupById.get(spec.at))) || { x: b.cx, y: b.cy, z: b.cz };
+      const target = this._pos(anchor.x, anchor.y, anchor.z);
+      light.position.copy(target).add(new Vector3(spec.x ?? 0, spec.z ?? 0, spec.y ?? 0));
+      if (light.target) {
+        light.target.position.copy(target);
+        light.target.updateMatrixWorld();
+      }
+      if (!light.castShadow) continue;
+      const cam = light.shadow.camera;
+      const dist = light.position.distanceTo(target);
+      if (light.isDirectionalLight) {
+        cam.left = -radius;
+        cam.right = radius;
+        cam.top = radius;
+        cam.bottom = -radius;
+      }
+      cam.near = 1;
+      cam.far = dist + radius * 2;
+      cam.updateProjectionMatrix();
+    }
   }
 
   // ------------------------------------------------------------ mapping
@@ -298,13 +405,17 @@ export class ThreeRendererInstance {
       for (const g of prev?.groups ?? []) from.set(g.id, { x: g.x, y: g.y, z: g.z });
       this._tween = { from, start: -1, duration: this.options.transition };
     } else this._tween = null;
+    this._applyAdvanced();
     this._build(scene);
+    this._placeLights();
     this.lastColors.clear();
     if (this.options.autoFit && (!prev || this._fitRequested)) {
       this.fit();
       this._fitRequested = false;
     }
     if (this._selected) this.select(this._selected);
+    // the focused node may have moved
+    if (this.picks.length) this._focusCamera(this.picks[this.picks.length - 1], animate);
   }
 
   /** @param {PositionedScene} scene */
@@ -350,6 +461,24 @@ export class ThreeRendererInstance {
       }
     }
 
+    // shadow catchers: layer planes use MeshBasicMaterial, which cannot show shadows
+    const shadow = this.advanced.shadow;
+    if (this.shadows && shadow.receivers !== 'none') {
+      const b = boundsInfo(scene.bounds);
+      const planes = shadow.receivers === 'ground' || !scene.layers.length
+        ? [{ id: null, x: b.cx, y: b.cy, z: scene.bounds.minZ, width: b.width * 1.5 + 200, height: b.height * 1.5 + 200 }]
+        : scene.layers;
+      for (const l of planes) {
+        const mesh = new Mesh(new PlaneGeometry(l.width, l.height), new ShadowMaterial({ opacity: shadow.opacity, depthWrite: false }));
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.copy(this._pos(l.x, l.y, l.z)).y -= 0.5;
+        mesh.receiveShadow = true;
+        mesh.userData = { type: 'shadow', id: l.id, base: { x: l.x, y: l.y, z: l.z } };
+        (l.id ? groupFor(l.id) : this.root).add(mesh);
+        this.disposables.push(mesh);
+      }
+    }
+
     // groups (translucent slabs with outline)
     for (const g of scene.groups) {
       const geo = new BoxGeometry(g.width, g.depth, g.height);
@@ -367,20 +496,25 @@ export class ThreeRendererInstance {
       if (g.label) this._addLabel(g.id, g.label, g.x - g.width / 2 + 10, g.y - g.height / 2 + 10, g.z, g.depth + 4, theme.text, groupFor(g.layer), 'left');
     }
 
-    // nodes: one InstancedMesh per shape
-    /** @type {Map<string, PositionedNode[]>} */
+    // nodes: one InstancedMesh per shape and material
+    /** @type {Map<string, { shape: string, material: import('three').Material, nodes: PositionedNode[] }>} */
     const byShape = new Map();
     for (const n of scene.nodes) {
       const shape = SHAPES.includes(/** @type {any} */ (n.style.shape)) ? n.style.shape : 'box';
-      if (!byShape.has(shape)) byShape.set(shape, []);
-      /** @type {PositionedNode[]} */ (byShape.get(shape)).push(n);
+      const material = this._materialFor(n) ?? this.defaultMaterial;
+      const key = `${shape}|${material.uuid}`;
+      if (!byShape.has(key)) byShape.set(key, { shape, material, nodes: [] });
+      /** @type {any} */ (byShape.get(key)).nodes.push(n);
     }
     this.nodeMeshes = [];
     this.nodeIndex = new Map();
-    for (const [shape, nodes] of byShape) {
-      const mesh = new InstancedMesh(/** @type {BufferGeometry} */ (this.geometries.get(shape)), this.nodeMaterial, nodes.length);
+    const shadows = this.shadows;
+    for (const { shape, material, nodes } of byShape.values()) {
+      const mesh = new InstancedMesh(/** @type {BufferGeometry} */ (this.geometries.get(shape)), material, nodes.length);
       mesh.userData = { type: 'nodes', shape };
       mesh.frustumCulled = false;
+      mesh.castShadow = shadows;
+      mesh.receiveShadow = shadows;
       nodes.forEach((n, i) => {
         this._setNodeMatrix(mesh, i, n, n.x, n.y, n.z);
         mesh.setColorAt(i, this._tmpColor.set(n.style.color));
@@ -498,16 +632,19 @@ export class ThreeRendererInstance {
     const arrows = [];
     for (const e of scene.edges) {
       const pts = e.points.map((p) => this._pos(p.x, p.y, p.z));
+      const material = this._materialFor(e);
+      if (material && pts.length >= 2) this._addTube(e, pts, material);
+      if (this.options.arrows && e.style.arrow && pts.length >= 2) {
+        arrows.push({ a: pts[pts.length - 2], b: pts[pts.length - 1], color: e.style.color, size: 6 + e.style.width * 2 });
+        if (e.bidirectional) arrows.push({ a: pts[1], b: pts[0], color: e.style.color, size: 6 + e.style.width * 2 });
+      }
+      if (material) continue;
       const c = this._tmpColor.set(e.style.color);
       const target = e.style.dash ? dashed : solid;
       const colors = e.style.dash ? dashedColors : solidColors;
       for (let i = 0; i + 1 < pts.length; i++) {
         target.push(pts[i].x, pts[i].y + 1, pts[i].z, pts[i + 1].x, pts[i + 1].y + 1, pts[i + 1].z);
         colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
-      }
-      if (this.options.arrows && e.style.arrow && pts.length >= 2) {
-        arrows.push({ a: pts[pts.length - 2], b: pts[pts.length - 1], color: e.style.color, size: 6 + e.style.width * 2 });
-        if (e.bidirectional) arrows.push({ a: pts[1], b: pts[0], color: e.style.color, size: 6 + e.style.width * 2 });
       }
     }
     const make = (positions, colors, dash) => {
@@ -548,6 +685,33 @@ export class ThreeRendererInstance {
   }
 
   /**
+   * Edge with a named material: a tube along its points, since lit materials cannot shade lines.
+   * The material is cloned and its color multiplied by the edge color.
+   * @param {import('../layout/scene.js').PositionedEdge} e @param {Vector3[]} pts @param {import('three').Material} material
+   */
+  _addTube(e, pts, material) {
+    const radius = Math.max(1, e.style.width);
+    const path = new CurvePath();
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i].clone();
+      const b = pts[i + 1].clone();
+      a.y += radius + 1;
+      b.y += radius + 1;
+      if (a.distanceToSquared(b) > 1e-6) path.add(new LineCurve3(a, b));
+    }
+    if (!path.curves.length) return;
+    const geo = new TubeGeometry(/** @type {any} */ (path), Math.max(8, path.curves.length * 12), radius, 8, false);
+    const mat = /** @type {any} */ (material.clone());
+    mat.color?.multiply(this._tmpColor.set(e.style.color));
+    const mesh = new Mesh(geo, mat);
+    mesh.castShadow = this.shadows;
+    mesh.receiveShadow = this.shadows;
+    mesh.userData = { type: 'edge-tube', id: e.id };
+    this.root.add(mesh);
+    this.disposables.push(mesh);
+  }
+
+  /**
    * @param {InstancedMesh} mesh @param {number} i @param {PositionedNode} n @param {number} x @param {number} y @param {number} z
    */
   _setNodeMatrix(mesh, i, n, x, y, z) {
@@ -560,12 +724,17 @@ export class ThreeRendererInstance {
     mesh.setMatrixAt(i, this._tmpMatrix);
   }
 
+  /** @param {import('three').Material} m  materials owned by the renderer, not by one mesh */
+  _isShared(m) {
+    return m === this.nodeMaterial || m === this.itemMaterial || m === this.ghostMaterial || this.materials.get(m.name) === m;
+  }
+
   _clearRoot() {
     for (const obj of this.disposables) {
       obj.removeFromParent();
       const o = /** @type {any} */ (obj);
       if (o.geometry && !this.geometries.has(o.userData?.shape) && o.geometry !== this.arrowGeometry && o.geometry !== this.particleGeometry && !(o instanceof InstancedMesh && o.userData.type === 'nodes') && o.userData?.type !== 'items') o.geometry.dispose?.();
-      if (o.material && o.material !== this.nodeMaterial && o.material !== this.itemMaterial && o.material !== this.ghostMaterial) {
+      if (o.material && !this._isShared(o.material)) {
         if (o.material.map) o.material.map.dispose?.();
         o.material.dispose?.();
       }
@@ -581,6 +750,7 @@ export class ThreeRendererInstance {
   frame(state) {
     if (!this.scene) return;
     this._tick(state);
+    this._tickCamera(state.now);
     this.controls?.update?.();
     this.renderer?.render?.(this.three, this.camera);
   }
@@ -666,9 +836,6 @@ export class ThreeRendererInstance {
       return;
     }
     const b = boundsInfo(this.scene.bounds);
-    const cx = b.cx;
-    const cz = b.cy;
-    const cy = this._elev(b.cz);
     const w = Math.max(1, b.width);
     const h = Math.max(1, b.height);
     const margin = 1.15;
@@ -681,17 +848,162 @@ export class ThreeRendererInstance {
     this.ortho.right = halfW;
     this.ortho.top = halfH;
     this.ortho.bottom = -halfH;
-    this.ortho.position.set(cx, cy + 2000, cz);
-    this.ortho.lookAt(cx, cy, cz);
-    this.ortho.updateProjectionMatrix();
-    const radius = Math.max(w, h, (this.scene.bounds.maxZ - this.scene.bounds.minZ) * 1.2) * 0.7;
+    this._camTween = null;
+    const home = this._homeView();
+    this._applyView(this.ortho, home.target, home.ortho, 1);
+    this._applyView(this.persp, home.target, home.persp, this.persp.zoom);
+  }
+
+  /** Camera positions of the fitted overview (the frustum is set by `fit()`). */
+  _homeView() {
+    const b = boundsInfo(/** @type {PositionedScene} */ (this.scene).bounds);
+    const target = new Vector3(b.cx, this._elev(b.cz), b.cy);
+    const margin = 1.15;
+    const bounds = /** @type {PositionedScene} */ (this.scene).bounds;
+    const radius = Math.max(Math.max(1, b.width), Math.max(1, b.height), (bounds.maxZ - bounds.minZ) * 1.2) * 0.7;
     const dist = radius / Math.tan((this.persp.fov * Math.PI) / 360) * margin;
-    this.persp.position.set(cx, cy + dist * 0.75, cz + dist * 0.75);
-    this.persp.lookAt(cx, cy, cz);
+    return {
+      target,
+      ortho: target.clone().add(new Vector3(0, 2000, 0)),
+      persp: target.clone().add(new Vector3(0, dist * 0.75, dist * 0.75)),
+    };
+  }
+
+  /**
+   * @param {any} camera
+   * @param {Vector3} target
+   * @param {Vector3} position
+   * @param {number} zoom
+   */
+  _applyView(camera, target, position, zoom) {
+    camera.position.copy(position);
+    camera.zoom = zoom;
+    camera.lookAt(target);
+    camera.updateProjectionMatrix();
+    if (camera !== this.camera) return;
+    this._camTarget.copy(target);
     if (this.controls) {
-      this.controls.target?.set?.(cx, cy, cz);
+      this.controls.target?.copy?.(target);
       this.controls.update?.();
     }
+  }
+
+  /**
+   * Move the active camera to a view, animated over `transition` ms.
+   * @param {Vector3} target
+   * @param {Vector3} position
+   * @param {number} zoom
+   * @param {boolean} [animate]
+   */
+  _moveCamera(target, position, zoom, animate = true) {
+    const camera = this.camera;
+    if (!animate || this.options.transition <= 0) {
+      this._camTween = null;
+      this._applyView(camera, target, position, zoom);
+      return;
+    }
+    this._camTween = {
+      camera,
+      fromPos: camera.position.clone(),
+      toPos: position.clone(),
+      fromTarget: (this.controls?.target ?? this._camTarget).clone(),
+      toTarget: target.clone(),
+      fromZoom: camera.zoom,
+      toZoom: zoom,
+      start: -1,
+      duration: this.options.transition,
+    };
+  }
+
+  /** @param {number} now */
+  _tickCamera(now) {
+    const tw = this._camTween;
+    if (!tw) return;
+    if (tw.camera !== this.camera) {
+      this._camTween = null;
+      return;
+    }
+    if (tw.start < 0) tw.start = now;
+    const t = clamp((now - tw.start) / tw.duration, 0, 1);
+    const k = easeInOutCubic(t);
+    const target = tw.fromTarget.clone().lerp(tw.toTarget, k);
+    const pos = tw.fromPos.clone().lerp(tw.toPos, k);
+    this._applyView(tw.camera, target, pos, tw.fromZoom + (tw.toZoom - tw.fromZoom) * k);
+    if (t >= 1) this._camTween = null;
+  }
+
+  /**
+   * Point the active camera at a picked node: the top view centers and zooms
+   * on it, the perspective camera keeps its viewing direction and moves closer.
+   * @param {{ id: string, x: number, y: number, z: number }} pick
+   * @param {boolean} [animate]
+   */
+  _focusCamera(pick, animate = true) {
+    if (!this.scene) return;
+    const n = this.scene.nodeById.get(pick.id) ?? this.scene.groupById.get(pick.id);
+    if (n) Object.assign(pick, { x: n.x, y: n.y, z: n.z });
+    const size = Math.max(n?.width ?? 0, n?.height ?? 0, 40);
+    const extent = size * 4;
+    const target = this._pos(pick.x, pick.y, pick.z);
+    if (this.camera === this.ortho) {
+      const zoom = Math.max(1, Math.min(this.ortho.right - this.ortho.left, this.ortho.top - this.ortho.bottom) / extent);
+      this._moveCamera(target, target.clone().add(new Vector3(0, 2000, 0)), zoom, animate);
+      return;
+    }
+    const dir = this.persp.position.clone().sub(this.controls?.target ?? this._camTarget);
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0.75, 0.75);
+    const dist = extent / 2 / Math.tan((this.persp.fov * Math.PI) / 360);
+    this._moveCamera(target, target.clone().add(dir.normalize().multiplyScalar(dist)), this.persp.zoom, animate);
+  }
+
+  /** Jump back to the current pick after something reset the view. */
+  _refocus() {
+    if (this.picks.length) this._focusCamera(this.picks[this.picks.length - 1], false);
+  }
+
+  /** Fly back to the fitted overview. */
+  _homeCamera() {
+    if (!this.scene) return;
+    const home = this._homeView();
+    this._moveCamera(home.target, this.camera === this.ortho ? home.ortho : home.persp, this.camera === this.ortho ? 1 : this.persp.zoom);
+  }
+
+  /**
+   * Focus a node and push it onto the pick list.
+   * @param {string} id
+   * @returns {string[]} the pick list (ids)
+   */
+  pushPick(id) {
+    const n = this.scene?.nodeById.get(id) ?? this.scene?.groupById.get(id);
+    if (!n) return this.picks.map((p) => p.id);
+    if (this.picks[this.picks.length - 1]?.id !== id) this.picks.push({ id, x: n.x, y: n.y, z: n.z });
+    lastPicked = this;
+    this._focusCamera(this.picks[this.picks.length - 1]);
+    return this.picks.map((p) => p.id);
+  }
+
+  /**
+   * Drop the last pick and return to the previous one (or the overview).
+   * @returns {string[]} the pick list (ids)
+   */
+  popPick() {
+    this.picks.pop();
+    const prev = this.picks[this.picks.length - 1];
+    if (prev) this._focusCamera(prev);
+    else this._homeCamera();
+    return this.picks.map((p) => p.id);
+  }
+
+  /** Clear the pick list and return to the overview. */
+  clearPicks() {
+    this.picks.length = 0;
+    this._homeCamera();
+    return [];
+  }
+
+  /** Whether click-to-focus / Escape-to-go-back is on. */
+  get picking() {
+    return this.options.picking ?? Boolean(this.ctx.viz?.graph?.meta?.view?.picking);
   }
 
   resize() {
@@ -706,6 +1018,7 @@ export class ThreeRendererInstance {
     this.persp.aspect = w / h;
     this.persp.updateProjectionMatrix();
     this.fit();
+    this._refocus();
   }
 
   /** @param {'orthographic' | 'perspective'} kind */
@@ -713,6 +1026,7 @@ export class ThreeRendererInstance {
     this.camera = kind === 'perspective' ? this.persp : this.ortho;
     if (this.controls) this.controls.object = this.camera;
     this.fit();
+    this._refocus();
   }
 
   async _setupControls() {
@@ -757,7 +1071,29 @@ export class ThreeRendererInstance {
         this.ctx.viz.hover(id);
       }
     });
-    el.addEventListener('click', (e) => this.ctx.viz.select(pick(e)));
+    // a click that ends an orbit drag must not fly the camera
+    let down = { x: 0, y: 0 };
+    el.addEventListener('pointerdown', (e) => {
+      down = { x: e.clientX, y: e.clientY };
+    });
+    el.addEventListener('click', (e) => {
+      const id = pick(e);
+      this.ctx.viz.select(id);
+      const dragged = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4;
+      if (id && !dragged && this.picking) this.ctx.viz.focus(id);
+    });
+    const win = el.ownerDocument?.defaultView;
+    if (!win) return;
+    /** @param {KeyboardEvent} e */
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || lastPicked !== this || !this.picking || !this.picks.length) return;
+      const t = /** @type {any} */ (e.target);
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName ?? ''))) return;
+      e.preventDefault();
+      this.ctx.viz.unfocus();
+    };
+    win.addEventListener('keydown', onKey);
+    this._removeKeyListener = () => win.removeEventListener('keydown', onKey);
   }
 
   /** @param {string | null} id */
@@ -782,6 +1118,7 @@ export class ThreeRendererInstance {
     this.layerFactor = opts.factor ?? 2;
     if (this.scene) this.setScene(this.scene, { animate: false });
     this.fit();
+    this._refocus();
   }
 
   /** @param {string | null} id */
@@ -825,6 +1162,8 @@ export class ThreeRendererInstance {
 
   dispose() {
     this._ro?.disconnect();
+    this._removeKeyListener?.();
+    if (lastPicked === this) lastPicked = null;
     this._clearRoot();
     for (const g of this.geometries.values()) g.dispose();
     this.particleGeometry.dispose();
@@ -833,6 +1172,8 @@ export class ThreeRendererInstance {
     this.itemMaterial.dispose();
     this.ghostMaterial.dispose();
     this.particleMaterial.dispose();
+    for (const m of this.materials.values()) m.dispose();
+    for (const obj of [...this.lights.children]) /** @type {any} */ (obj).dispose?.();
     this.controls?.dispose?.();
     this.renderer?.dispose?.();
     this.domElement?.remove();

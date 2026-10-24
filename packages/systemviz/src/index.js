@@ -16,6 +16,7 @@ export { createSystemViz, SystemViz } from './viz.js';
 export { SystemGraph } from './model/graph.js';
 export { normalizeModel } from './model/normalize.js';
 export { schema, validateModel, ModelError } from './model/schema.js';
+export { resolveAdvanced, canonicalType, ADVANCED_DEFAULTS, DEFAULT_LIGHTS, LIGHT_DEFAULTS, MATERIAL_DEFAULTS, SHADOW_DEFAULTS, LIGHT_TYPES, MATERIAL_TYPES, SHADOW_TYPES } from './model/advanced.js';
 export { Registry, createRegistry, builtinKinds, builtinEdgeKinds } from './registry.js';
 export { lightTheme, darkTheme, resolveTheme } from './theme.js';
 export {

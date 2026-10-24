@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { camelCase } from '../util/ids.js';
+import { canonicalType, LIGHT_TYPES, MATERIAL_TYPES, DEFAULT_LIGHTS } from '../model/advanced.js';
 
 /**
  * systemviz DSL: a small, line-oriented language that compiles to the JSON model.
@@ -18,9 +19,15 @@ import { camelCase } from '../util/ids.js';
  * worker -> db : call "writes"
  * style publish color=#f59e0b dashed
  * layout engine=layered dir=down nodeGap=40
+ * view picking
+ * advanced {
+ *   lights { sun intensity=2; PointLight lamp at=api z=120 }
+ *   materials { PhongMaterial matte shininess=10; PhysicalMaterial glass transmission=0.8 }
+ *   shadow map-size=2048
+ * }
  * ```
  *
- * Statements: `layer`, `group` / `box` (nestable blocks), `style`, `layout`,
+ * Statements: `layer`, `group` / `box` (nestable blocks), `style`, `layout`, `view`, `advanced`,
  * node declarations (`<kind> <id> ["label"] [attrs] [@layer]`), edge chains
  * (`a -> b -> c : kind ["label"] [attrs]`, also `<-` and `<->`) and any
  * keyword registered through `registry.registerDslKeyword()`.
@@ -261,6 +268,8 @@ class Parser {
       case 'box': return this.parseGroup();
       case 'style': return this.parseStyle();
       case 'layout': return this.parseLayout();
+      case 'view': return this.parseView();
+      case 'advanced': return this.parseAdvanced();
       default: break;
     }
     // edge chain?  id [.port] (arrow ...)
@@ -380,6 +389,88 @@ class Parser {
     const { attrs } = this.parseAttrs();
     this.endStatement();
     Object.assign(this.model.layout, normalizeLayoutAttrs(attrs));
+  }
+
+  /** `view picking` / `view picking=true`: viewer options stored in `model.view`. */
+  parseView() {
+    this.next();
+    const { attrs } = this.parseAttrs();
+    this.endStatement();
+    this.model.view = { ...(this.model.view ?? {}), ...attrs };
+  }
+
+  /**
+   * `advanced { lights { ... } materials { ... } shadow ... }`, stored sparse in `model.advanced`;
+   * `resolveAdvanced()` adds the defaults.
+   */
+  parseAdvanced() {
+    this.next();
+    const adv = (this.model.advanced ??= {});
+    this.parseBlock('advanced', () => {
+      const t = this.next();
+      if (t.type === 'id' && (t.value === 'lights' || t.value === 'materials')) {
+        const key = t.value;
+        const list = (adv[key] ??= []);
+        this.parseBlock(key, () => this.parseAdvancedEntry(key, list));
+        return;
+      }
+      if (t.type === 'id' && t.value === 'shadow') {
+        const { attrs } = this.parseAttrs();
+        this.endStatement();
+        adv.shadow = { ...(adv.shadow ?? {}), enabled: true, ...attrs };
+        return;
+      }
+      this.fail(t, `Expected "lights", "materials" or "shadow" inside advanced, got "${t.value}"`);
+    });
+  }
+
+  /**
+   * `<Type> <name> [attrs]` declares a light or material; `<name> [attrs]` changes
+   * one declared earlier (or the default `sun` / `ambient` lights).
+   * @param {'lights' | 'materials'} key
+   * @param {Record<string, any>[]} list
+   */
+  parseAdvancedEntry(key, list) {
+    const what = key === 'lights' ? 'light' : 'material';
+    const types = /** @type {readonly string[]} */ (key === 'lights' ? LIGHT_TYPES : MATERIAL_TYPES);
+    const t = this.next();
+    if (t.type !== 'id') this.fail(t, `Expected a ${what} type or name`);
+    const type = canonicalType(t.value);
+    const named = this.peek().type === 'id' && !(this.peek(1).type === 'punct' && this.peek(1).value === '=');
+    if (type && types.includes(type) && named) {
+      const name = this.next().value;
+      const { attrs } = this.parseAttrs();
+      this.endStatement();
+      const i = list.findIndex((e) => e.name === name);
+      if (i >= 0 && (list[i].type ?? type) === type) Object.assign(list[i], { type }, attrs);
+      else if (i >= 0) list[i] = { type, name, ...attrs };
+      else list.push({ type, name, ...attrs });
+      return;
+    }
+    const { attrs } = this.parseAttrs();
+    this.endStatement();
+    const existing = list.find((e) => e.name === t.value);
+    if (existing) Object.assign(existing, attrs);
+    else if (key === 'lights' && DEFAULT_LIGHTS.some((l) => l.name === t.value)) list.push({ name: t.value, ...attrs });
+    else this.fail(t, `Unknown ${what} type or name "${t.value}". Declare one with "<type> <name>" (${types.join(', ')})`);
+  }
+
+  /**
+   * `{ statement ... }` after a keyword.
+   * @param {string} name
+   * @param {() => void} statement
+   */
+  parseBlock(name, statement) {
+    const open = this.next();
+    if (!(open.type === 'punct' && open.value === '{')) this.fail(open, `Expected "{" after "${name}"`);
+    this.skipNewlines();
+    while (!(this.peek().type === 'punct' && this.peek().value === '}')) {
+      if (this.peek().type === 'eof') this.fail(this.peek(), `Unterminated block for "${name}"`);
+      statement();
+      this.skipNewlines();
+    }
+    this.next();
+    this.endStatement();
   }
 
   parseStyle() {
@@ -633,6 +724,27 @@ export function stringify(model) {
   };
   for (const l of model.layers ?? []) lines.push(`layer ${l.id}${l.label ? ` ${q(l.label)}` : ''}${attrsOf(l, new Set(['id', 'label']))}`);
   if (model.layout && Object.keys(model.layout).length) lines.push(`layout${attrsOf(model.layout, new Set())}`);
+  // attrsOf drops false flags, so write them explicitly
+  const explicit = (obj) => Object.entries(obj).map(([k, v]) => (v === false ? ` ${k}=false` : attrsOf({ [k]: v }, new Set()))).join('');
+  if (model.view && Object.keys(model.view).length) {
+    const view = explicit(model.view);
+    if (view) lines.push(`view${view}`);
+  }
+  const adv = model.advanced;
+  if (adv && typeof adv === 'object') {
+    const body = [];
+    for (const key of ['lights', 'materials']) {
+      if (!Array.isArray(adv[key]) || !adv[key].length) continue;
+      body.push(`  ${key} {`);
+      for (const { type, name, ...attrs } of adv[key]) body.push(`    ${type ? `${type} ${name}` : name}${explicit(attrs)}`);
+      body.push('  }');
+    }
+    if (adv.shadow && typeof adv.shadow === 'object') {
+      const { enabled, ...attrs } = adv.shadow;
+      body.push(`  shadow${enabled === true ? '' : ' enabled=false'}${explicit(attrs)}`);
+    }
+    if (body.length) lines.push('advanced {', ...body, '}');
+  }
   const nodeSkip = new Set(['id', 'kind', 'label', 'layer', 'parent', 'style', 'ports', 'items']);
   /** @param {any} n */
   const nodeExtras = (n) => {

@@ -525,14 +525,21 @@ const model = normalizeModel(json, { strict: true, defaultKind: 'service' });
   with the `generic` shape.
 - `schema` is the schema object; `systemviz/schema.json` is the same file for
   editors and other languages (the FastAPI example validates its scene with it
-  in Python).
+  in Python). A copy is kept in the repository at
+  [`docs/schema/systemviz.schema.json`](schema/systemviz.schema.json)
+  (regenerate it with `pnpm schema`). For each light and material type it
+  lists exactly the settings that type accepts. See
+  [detailed_dsl.md section 8](detailed_dsl.md#8-the-json-schema).
 
 ---
 
 ## 5. The DSL
 
 The DSL is a line-oriented text form of the model. One statement per line,
-`{ }` blocks for groups, and the usual comments.
+`{ }` blocks for groups, and the usual comments. [detailed_dsl.md](detailed_dsl.md)
+is the full reference for the language and its advanced features (lights,
+materials, shadows, orthogonal queues and stacks, validation), with worked
+examples.
 
 ```
 # Comment, also // and /* ... */

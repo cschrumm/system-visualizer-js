@@ -107,7 +107,7 @@ Or the custom element:
 | `systemviz/element` | `SystemVizElement`, `defineElement` (no side effects) | optional |
 | `systemviz/element/define` | registers `<system-viz>` (side effect) | optional |
 | `systemviz/adapters` | sources: SSE, WebSocket, poll, iterable, function, timer | no |
-| `systemviz/schema.json` | JSON Schema for the model | no |
+| `systemviz/schema.json` | JSON Schema for the model (also in [`docs/schema/`](docs/schema/systemviz.schema.json)) | no |
 
 Browser bundles in `dist/`: `systemviz.browser[.min].js` (ESM, `three` left as a
 bare import for import maps) and `systemviz.iife[.min].js` (`SystemViz` global,

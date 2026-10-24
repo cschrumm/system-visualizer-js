@@ -1,5 +1,71 @@
 // SPDX-License-Identifier: Apache-2.0
-import { LIGHT_TYPES, MATERIAL_TYPES, SHADOW_TYPES, DEFAULT_LIGHTS, LIGHT_PROPERTIES, MATERIAL_PROPERTIES, TEXTURE_PROPERTIES, UNSUPPORTED_MATERIALS, ENUM_VALUES, canonicalType } from './advanced.js';
+import { LIGHT_TYPES, MATERIAL_TYPES, SHADOW_TYPES, DEFAULT_LIGHTS, LIGHT_PROPERTIES, MATERIAL_PROPERTIES, TEXTURE_PROPERTIES, UNSUPPORTED_MATERIALS, ENUM_VALUES, CSS_COLORS, canonicalType, isColorValue } from './advanced.js';
+
+export { isColorValue };
+
+/**
+ * three.js class name of a short type name (`PhongMaterial` -> `MeshPhongMaterial`).
+ * @param {string} t
+ */
+function className(t) {
+  return t.endsWith('Material') && t !== 'ShadowMaterial' ? `Mesh${t}` : t;
+}
+
+/**
+ * JSON Schema of one setting kind (see `PropertyKind` in advanced.js).
+ * @param {string} kind
+ * @param {string} prop
+ * @returns {Record<string, any>}
+ */
+function kindSchema(kind, prop) {
+  switch (kind) {
+    case 'color':
+      return { $ref: '#/$defs/color' };
+    case 'number':
+      return { type: 'number' };
+    case 'boolean':
+      return { type: 'boolean' };
+    case 'string':
+      return { type: 'string', minLength: 1 };
+    case 'vec2':
+      return { anyOf: [{ type: 'number' }, { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }] };
+    case 'sh':
+      return { type: 'array', minItems: 9, maxItems: 9, items: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 }, description: '9 spherical-harmonic coefficients [r, g, b]' };
+    default:
+      return { enum: [...Object.keys(ENUM_VALUES[prop]), ...Object.values(ENUM_VALUES[prop])], description: 'name or three.js constant' };
+  }
+}
+
+/**
+ * Schema of a light or material entry: the allowed `type` names, and per type
+ * (`if type is X then`) exactly the settings that type has.
+ * @param {readonly string[]} types
+ * @param {Record<string, Record<string, string>>} tables
+ * @param {boolean} typeRequired
+ */
+function entrySchema(types, tables, typeRequired) {
+  /** @param {Record<string, string>} table */
+  const settings = (table) => ({
+    properties: Object.fromEntries(Object.entries(table).map(([k, kind]) => [k, k === 'type' ? true : kindSchema(kind, k)])),
+    additionalProperties: false,
+  });
+  /** @type {Record<string, any>[]} */
+  const branches = types.map((t) => ({
+    if: { required: ['type'], properties: { type: { enum: [...new Set([t, className(t)])] } } },
+    then: settings(tables[t]),
+  }));
+  // lights without a type change the preconfigured `sun` (directional) or `ambient` light
+  if (!typeRequired) branches.push({ if: { not: { required: ['type'] } }, then: settings(tables.DirectionalLight) });
+  return {
+    type: 'object',
+    required: typeRequired ? ['type', 'name'] : ['name'],
+    properties: {
+      type: { enum: [...new Set(types.flatMap((t) => [t, className(t)]))], description: 'short name or three.js class name' },
+      name: { type: 'string', minLength: 1 },
+    },
+    allOf: branches,
+  };
+}
 
 /**
  * JSON Schema (draft 2020-12) for the canonical systemviz model.
@@ -8,6 +74,7 @@ import { LIGHT_TYPES, MATERIAL_TYPES, SHADOW_TYPES, DEFAULT_LIGHTS, LIGHT_PROPER
 export const schema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   $id: 'https://systemviz.dev/schema/v1.json',
+  description: 'Generated from packages/systemviz/src/model/schema.js; a copy is kept at docs/schema/systemviz.schema.json.',
   title: 'systemviz model',
   type: 'object',
   properties: {
@@ -126,29 +193,13 @@ export const schema = {
       properties: {
         lights: {
           type: 'array',
-          items: {
-            type: 'object',
-            required: ['name'],
-            properties: {
-              type: { enum: [...LIGHT_TYPES] },
-              name: { type: 'string', minLength: 1 },
-              at: { type: 'string' },
-              enabled: { type: 'boolean' },
-            },
-            additionalProperties: true,
-          },
+          description: 'lights; an entry without type changes a preconfigured light (sun, ambient)',
+          items: entrySchema(LIGHT_TYPES, LIGHT_PROPERTIES, false),
         },
         materials: {
           type: 'array',
-          items: {
-            type: 'object',
-            required: ['type', 'name'],
-            properties: {
-              type: { enum: [...MATERIAL_TYPES, ...MATERIAL_TYPES.filter((t) => t !== 'ShadowMaterial').map((t) => `Mesh${t}`)], description: 'short name or three.js class name' },
-              name: { type: 'string', minLength: 1 },
-            },
-            additionalProperties: true,
-          },
+          description: 'named materials; the first is the default for nodes',
+          items: entrySchema(MATERIAL_TYPES, MATERIAL_PROPERTIES, true),
         },
         shadow: {
           type: 'object',
@@ -170,6 +221,15 @@ export const schema = {
   },
   additionalProperties: true,
   $defs: {
+    color: {
+      description: 'a color three.js understands: #rgb, #rrggbb, rgb(), hsl(), a CSS color name or a 0xRRGGBB number',
+      anyOf: [
+        { type: 'string', pattern: '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$' },
+        { type: 'string', pattern: '^(rgb|hsl)a?\\(.*\\)$' },
+        { enum: [...CSS_COLORS] },
+        { type: 'integer', minimum: 0, maximum: 16777215 },
+      ],
+    },
     layoutOptions: {
       type: 'object',
       properties: {
@@ -395,28 +455,6 @@ function validateAdvanced(model, err) {
   (Array.isArray(model.nodes) ? model.nodes : []).forEach((n, i) => ref(n?.material ?? n?.style?.material, `nodes[${i}].material`));
   (Array.isArray(model.edges) ? model.edges : []).forEach((e, i) => ref(e?.material ?? e?.style?.material, `edges[${i}].material`));
   if (model.styles && typeof model.styles === 'object') for (const [sel, st] of Object.entries(model.styles)) ref(/** @type {any} */ (st)?.material, `styles.${sel}.material`);
-}
-
-const CSS_COLORS = new Set(`aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse
-chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange
-darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue
-firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender
-lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen
-lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple
-mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive
-olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red
-rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal
-thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen`.split(/\s+/));
-
-/**
- * Whether three.js `Color.set()` understands a value: `#rgb`, `#rrggbb`, `rgb()`, `hsl()`, a CSS color name or a 0xRRGGBB number.
- * @param {any} v
- */
-export function isColorValue(v) {
-  if (typeof v === 'number') return Number.isInteger(v) && v >= 0 && v <= 0xffffff;
-  if (typeof v !== 'string') return false;
-  const s = v.trim().toLowerCase();
-  return /^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(s) || /^(rgb|hsl)a?\(\s*[\d.%]+(\s*,\s*|\s+)[\d.%]+(\s*,\s*|\s+)[\d.%]+(\s*[,/]\s*[\d.%]+)?\s*\)$/.test(s) || CSS_COLORS.has(s);
 }
 
 /**

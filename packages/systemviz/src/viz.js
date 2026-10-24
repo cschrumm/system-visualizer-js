@@ -8,7 +8,7 @@ import { installBuiltinPrimitives, applyPrimitiveOp } from './primitives/index.j
 import { TrafficEngine, defaultColorizeNode } from './traffic/engine.js';
 import { createSource, installBuiltinSources } from './adapters/index.js';
 import { svgRenderer, renderToString } from './svg/index.js';
-import { stackMicroLayout, queueMicroLayout } from './layout/micro/index.js';
+import { isStackOrQueueKind } from './layout/micro/kinds.js';
 
 /**
  * @typedef {import('./layout/scene.js').PositionedScene} PositionedScene
@@ -298,8 +298,7 @@ export class SystemViz extends Emitter {
       const kind = this.registry.getKind(model.kind);
       if (!kind.layout) continue;
       const size = computeNodeSize(model, this.registry, this.scene.options);
-      const grows = kind.layout === stackMicroLayout || kind.layout === queueMicroLayout;
-      if (grows && this.autoLayout && (size.width !== n.width || size.height !== n.height)) {
+      if (isStackOrQueueKind(kind) && this.autoLayout && (size.width !== n.width || size.height !== n.height)) {
         this._scheduleLayout();
         return;
       }

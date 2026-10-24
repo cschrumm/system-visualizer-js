@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { layeredLayout, treeLayout, gridLayout, forceLayout, manualLayout, routeOrthogonal, routeGeneric, runLayout, createRegistry, SystemGraph, lightTheme, resolveLayoutOptions } from '../src/index.js';
+import { layeredLayout, treeLayout, gridLayout, forceLayout, manualLayout, routeOrthogonal, routeGeneric, runLayout, createRegistry, SystemGraph, lightTheme, resolveLayoutOptions } from 'systemviz';
 
 const opts = resolveLayoutOptions({ nodeGap: 20, rankGap: 40, edgeGap: 8 });
 

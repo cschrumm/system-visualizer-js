@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { elkLayout, toElkOptions, registerElk } from '../src/index.js';
+import { elkLayout, toElkOptions, registerElk } from '@systemviz/layout-elk';
 import { createSystemViz, createRegistry, resolveLayoutOptions } from 'systemviz';
 
 describe('@systemviz/layout-elk', () => {

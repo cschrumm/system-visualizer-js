@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { createSystemViz } from '../src/index.js';
-import { threeRenderer, ThreeRendererInstance } from '../src/three/index.js';
+import { createSystemViz } from 'systemviz';
+import { threeRenderer, ThreeRendererInstance } from 'systemviz/three';
 import { InstancedMesh } from 'three';
 
 const model = {

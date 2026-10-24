@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { spansToTraversals, flattenSpans, otelSource, modelFromSpans } from '../src/index.js';
+import { spansToTraversals, flattenSpans, otelSource, modelFromSpans } from '@systemviz/adapter-otel';
 import { functionSource } from 'systemviz';
 
 const ms = (n) => String(BigInt(n) * 1000000n);

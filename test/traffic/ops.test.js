@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { createSystemViz, defaultColorizeNode, lightTheme } from '../src/index.js';
+import { createSystemViz, defaultColorizeNode, lightTheme } from 'systemviz';
+import { clock } from '../helpers/fixtures.js';
 
 const model = {
   nodes: [
@@ -27,18 +28,10 @@ const model = {
 async function setup(traffic = {}) {
   const viz = createSystemViz(null, { clock: 'manual', traffic });
   await viz.load(model);
-  let now = 0;
-  const advance = (ms) => {
-    const steps = Math.ceil(ms / 16);
-    for (let i = 0; i < steps; i++) {
-      now += 16;
-      viz.tick(now);
-    }
-  };
-  return { viz, advance };
+  return { viz, advance: clock(viz).advance };
 }
 
-describe('traffic engine', () => {
+describe('traffic engine: primitives, modes and hooks', () => {
   it('spawns a particle per event and moves it along the edge', async () => {
     const { viz, advance } = await setup();
     viz.traffic.emit({ from: 'api', to: 'orders', kind: 'publish', duration: 500 });

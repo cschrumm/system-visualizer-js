@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createSystemViz, iterableSource, functionSource, createSource, parseMessage, timerSource, renderToString, lightTheme, describeScene } from '../src/index.js';
+import { createSystemViz, iterableSource, functionSource, createSource, parseMessage, timerSource, renderToString, lightTheme, describeScene } from 'systemviz';
 
 const model = {
   layers: [{ id: 'a' }, { id: 'b' }],
@@ -101,7 +101,7 @@ describe('SystemViz', () => {
     await expect(viz.load('service a')).rejects.toThrow(/systemviz\/dsl/);
   });
   it('installs plugins', async () => {
-    const { createRegistry } = await import('../src/index.js');
+    const { createRegistry } = await import('systemviz');
     const registry = createRegistry();
     const calls = [];
     registry.registerPlugin({ id: 'p', install: (viz) => { calls.push('install'); viz.on('select', (id) => calls.push(id)); return () => calls.push('dispose'); } });

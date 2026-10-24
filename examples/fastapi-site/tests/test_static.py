@@ -12,6 +12,10 @@ def test_index_served_and_references_bundle(client):
     assert f"/vendor/systemviz/{BUNDLE_NAME}" in r.text
     assert "/static/app.js" in r.text
     assert client.get("/static/app.js").status_code == 200
+    # app.js imports the other frontend modules
+    for module in ("common", "transport", "inspector", "editor", "sidebar"):
+        assert f"./{module}.js" in client.get("/static/app.js").text
+        assert client.get(f"/static/{module}.js").status_code == 200
     assert client.get("/static/styles.css").status_code == 200
 
 

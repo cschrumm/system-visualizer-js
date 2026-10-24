@@ -237,6 +237,7 @@ has no layers at all, one implicit layer is created.
 | `width`, `height`, `depth` | number | override the kind's size (world units) |
 | `x`, `y`, `pinned` | number, boolean | fixed center for the `manual` engine, or pinned in other engines |
 | `longRunning` | boolean | draws the node as a long-running process (pulse ring) |
+| `orthogonal` | boolean | queues and stacks only: in the 3D perspective view the node stands upright, at a right angle to its layer plane ([section 10](#101-orthogonal-queues-and-stacks)) |
 | `material` | string | name of a material in `advanced.materials` ([section 4.8](#48-lights-materials-and-shadow)) |
 | `ports` | array | see [ports](#44-ports) |
 | `style` | object | per-node style, see [styles](#47-styles) |
@@ -404,6 +405,12 @@ nodes. Directional and spot lights point at their anchor.
 | `PointLight` | `color=#ffffff intensity=1 x=0 y=0 z=300 distance=0 decay=0 castShadow=false` |
 | `SpotLight` | as `PointLight`, plus `angle=30` (degrees, the cone's half angle) and `penumbra=0.2` |
 | `HemisphereLight` | `color=#ffffff groundColor=#444444 intensity=1`; sky color from above, ground color from below |
+| `RectAreaLight` | `color=#ffffff intensity=1 x=0 y=0 z=300 width=200 height=200`; a rectangular panel facing its anchor. It lights only `StandardMaterial` and `PhysicalMaterial` and casts no shadows |
+| `LightProbe` | `intensity=1`; ambient light from 9 spherical-harmonic coefficients in `sh` (`[[r, g, b], ...]`, JSON only) |
+
+Lights also take `power` (point, spot and area lights) and `visible`, as on
+the three.js classes. `type` may be written as the three.js class name or a
+short form (`point`, `spot`, `rectarea`, ...).
 
 `distance=0` means the light reaches everything, and `decay=0` keeps the
 intensity constant with distance, so `intensity` means the same thing for
@@ -414,14 +421,48 @@ falloff (then intensities need to be much larger).
 is the default for every node; any other is applied with `material=<name>` on a
 node or edge (or in a style, e.g. `style #db material=glass`). Nodes keep
 their kind colors and heat colors: a material's `color` multiplies them, so
-leave it white unless you want a tint. Settings the material type doesn't have
-are ignored.
+leave it white unless you want a tint.
+
+Every three.js mesh material can be used. `type` is the short name below, the
+three.js class name (`MeshStandardMaterial`), or a lower-case short form
+(`standard`, `toon`, ...):
 
 | Type | three.js class | Defaults |
 |---|---|---|
+| `BasicMaterial` | `MeshBasicMaterial` | `color=#ffffff opacity=1 wireframe=false`; unlit |
+| `LambertMaterial` | `MeshLambertMaterial` | `color=#ffffff emissive=#000000 opacity=1 flatShading=false wireframe=false`; the look of nodes without `advanced` |
 | `PhongMaterial` | `MeshPhongMaterial` | `color=#ffffff specular=#111111 shininess=30 emissive=#000000 opacity=1 flatShading=false wireframe=false` |
+| `StandardMaterial` | `MeshStandardMaterial` | `color=#ffffff roughness=0.5 metalness=0 emissive=#000000 opacity=1 flatShading=false wireframe=false` |
 | `PhysicalMaterial` | `MeshPhysicalMaterial` | `color=#ffffff roughness=0.5 metalness=0 clearcoat=0 clearcoatRoughness=0 transmission=0 ior=1.5 thickness=0 sheen=0 emissive=#000000 opacity=1 flatShading=false wireframe=false` |
+| `ToonMaterial` | `MeshToonMaterial` | `color=#ffffff emissive=#000000 opacity=1 wireframe=false`; cel shading |
 | `NormalMaterial` | `MeshNormalMaterial` | `opacity=1 flatShading=false wireframe=false`. Colors by surface direction, so kind colors, heat and the selection highlight do not show |
+| `MatcapMaterial` | `MeshMatcapMaterial` | `color=#ffffff opacity=1 flatShading=false wireframe=false`; without a matcap texture it shades flat |
+| `DepthMaterial` | `MeshDepthMaterial` | `opacity=1 wireframe=false`; gray by distance to the camera |
+| `DistanceMaterial` | `MeshDistanceMaterial` | `opacity=1`; meant for point-light shadow maps |
+| `ShadowMaterial` | `ShadowMaterial` | `color=#000000 opacity=1`; invisible except for the shadows it receives |
+
+Besides the defaults, every **scalar** property of the three.js class can be
+set: colors, numbers, booleans and enums. Some examples are `emissiveIntensity`,
+`envMapIntensity`, `sheenColor`, `iridescence`, `alphaTest`, `depthWrite`,
+`toneMapped` and `polygonOffset`. Enums take a name or the three.js constant:
+
+| Setting | Names |
+|---|---|
+| `side`, `shadowSide` | `front`, `back`, `double` |
+| `blending` | `none`, `normal`, `additive`, `subtractive`, `multiply`, `custom` |
+| `combine` | `multiply`, `mix`, `add` |
+| `normalMapType` | `tangent`, `object` |
+| `depthPacking` | `basic`, `rgba`, `rgb`, `rg` |
+| `depthFunc` | `never`, `always`, `less`, `lessEqual`, `equal`, `greaterEqual`, `greater`, `notEqual` |
+
+`normalScale` and `clearcoatNormalScale` take a number or `[x, y]`. Colors are
+`#rgb`, `#rrggbb`, `rgb()`, `hsl()`, a CSS color name or a `0xRRGGBB` number.
+Texture properties (`map`, `normalMap`, `envMap`, ...) are not supported. Line,
+points, sprite and shader materials cannot shade a mesh, so they are rejected.
+`validateModel()` reports a setting the type does not have, a value of the
+wrong kind, and either of those unsupported cases ([section 4.9](#49-validation-and-normalization)).
+The lists are exported as `MATERIAL_PROPERTIES`, `LIGHT_PROPERTIES` and
+`ENUM_VALUES`.
 
 An `opacity` below 1 makes the material transparent. Edges with a material are
 drawn as tubes (radius = the edge `width`, at least 1) in a copy of the
@@ -458,8 +499,25 @@ const model = normalizeModel(json, { strict: true, defaultKind: 'service' });
 
 - `validateModel` checks the JSON Schema and all references: edge endpoints,
   parents, children, layers, ports, `deadLetter` targets, duplicate ids,
-  self-containing groups, `advanced` light and material types and names, and
-  `material` references.
+  self-containing groups, `material` references, and in `advanced` the light
+  and material types, names and every setting against the three.js class
+  ([section 4.8](#48-lights-materials-and-shadow)).
+- `validate(input)` from `systemviz/dsl` checks DSL text, JSON text or a model
+  object in one call, for example a file a user uploads:
+
+  ```js
+  import { validate } from 'systemviz/dsl';
+
+  const { valid, errors, model, format } = validate(await file.text());
+  // format: 'dsl' | 'json' | 'object'
+  // DSL syntax error: [{ path: '', message, line, column }]
+  // model errors:     [{ path: 'advanced.materials[0].map', message }]
+  if (valid) viz.load(model);
+  ```
+
+  Text starting with `{` is read as JSON; invalid JSON reports the line and
+  column where possible. Other text is parsed as DSL first and then checked
+  with `validateModel`.
 - `normalizeModel` fills defaults (ids for edges, `version`, `kind`, a
   `default` layer when none is declared, port shorthand). With `strict` (the
   default) it throws a `ModelError` carrying `issues` when validation fails;
@@ -542,10 +600,14 @@ The `advanced` block takes three statements, one per line (or separated by `;`):
 - `lights { ... }`: each line is `<Type> <name> [key=value ...]` to add a light, or
   `<name> [key=value ...]` to change one declared earlier or a preconfigured
   one (`sun`, `ambient`). Types: `AmbientLight`, `DirectionalLight`,
-  `PointLight`, `SpotLight`, `HemisphereLight`, or the short forms `ambient`,
-  `directional`, `point`, `spot`, `hemisphere`. `enabled=false` removes a light.
-- `materials { ... }`: the same forms with `PhongMaterial`, `PhysicalMaterial`,
-  `NormalMaterial` (or `phong`, `physical`, `normal`). The first is the default.
+  `PointLight`, `SpotLight`, `HemisphereLight`, `RectAreaLight`, `LightProbe`,
+  or the short forms `ambient`, `directional`, `point`, `spot`, `hemisphere`,
+  `rectarea`. `enabled=false` removes a light.
+- `materials { ... }`: the same forms with any material type of
+  [section 4.8](#48-lights-materials-and-shadow), written as the short name
+  (`StandardMaterial`), the three.js class (`MeshStandardMaterial`) or the
+  lower-case form (`standard`, `toon`, `basic`, ...). The first is the default.
+  Enum settings take names: `side=double`, `blending=additive`.
 - `shadow [key=value ...]`: turns shadows on and sets the shadow settings.
 
 ```
@@ -601,7 +663,9 @@ group's `layout` object; `layout=<engine>` is accepted as an alias of `engine`.
 
 ### 5.5 Primitive items
 
-- `queue`, `stack`: `items=[a, b]` pre-fills the structure.
+- `queue`, `stack`: `items=[a, b]` pre-fills the structure. The bare flag
+  `orthogonal` makes the node stand upright in the 3D perspective view
+  (`queue orders capacity=8 orthogonal`, or for all of them `style queue orthogonal`).
 - `tree`: items are path strings (`items=[app, app/db, app/db/pool]`), which
   the tree micro layout expands into nested nodes. Nested JSON objects
   `{ id, label, children }` work as well.
@@ -610,7 +674,7 @@ group's `layout` object; `layout=<engine>` is accepted as an alias of `engine`.
 ### 5.6 API
 
 ```js
-import { parse, stringify, tokenize, DslError } from 'systemviz/dsl';
+import { parse, stringify, tokenize, validate, DslError } from 'systemviz/dsl';
 
 try {
   const model = parse(text, { strict: false, defaultKind: 'service', registry });
@@ -619,7 +683,11 @@ try {
 }
 
 const text = stringify(viz.graph.toJSON());  // round-trips structure, not comments
+
+const { valid, errors, model } = validate(text);   // DSL, JSON text or an object; never throws on bad input
 ```
+
+`validate` is described in [section 4.9](#49-validation-and-normalization).
 
 `stringify` writes layers, layout, nodes (with ports and tree items in the
 shorthand forms), nested groups and edges. `parse(stringify(model))` normalizes
@@ -952,6 +1020,33 @@ Items can be any value; strings become `{ id, label }`. Behaviour worth knowing:
 - Every operation is also available as a stream event:
   `{ "type": "primitive.op", "id": "orders-dlq", "op": "clear" }`.
 
+### 10.1 Orthogonal queues and stacks
+
+By default a queue's slots and a stack's frames lie on the node's top face,
+flat on the layer plane, which is what the top view shows. With
+`orthogonal: true` (DSL flag `orthogonal`, or `style queue orthogonal` /
+`style stack orthogonal` for every node of the kind), the node stands
+**upright, at a right angle to its layer plane**, in the 3D perspective view:
+
+- the body becomes a panel as wide as the node, rising to the node's `height`,
+  standing on the center line of its footprint;
+- a stack's frames climb upward from the plane, with the top of the stack on top;
+- a queue's slot row stands up with the header above it;
+- a translucent footprint plate stays on the plane so edges still end at the node;
+- the label sits above the panel.
+
+The option only affects the perspective camera of the three.js renderer. The
+top (orthographic) view and the SVG renderer draw the node flat as before,
+because seen from above an upright panel would only show its edge.
+`viz.renderer.setCamera()` switches the drawing with the camera. Layout is
+unchanged: the node keeps its footprint, so switching never moves other nodes.
+Kinds registered with the stack or queue micro layout support the option too;
+it is ignored on other kinds.
+
+```json
+{ "id": "frames", "kind": "stack", "capacity": 6, "items": ["main", "handle"], "orthogonal": true }
+```
+
 ---
 
 ## 11. Connecting live data
@@ -1020,7 +1115,10 @@ const viz = createSystemViz(el, { renderer: threeRenderer({ camera: 'perspective
 Nodes are drawn with one `InstancedMesh` per shape and material, edges as merged line
 geometry (or tubes for edges with a `material`), particles as one instanced mesh, items (frames, slots, tree nodes)
 as small instanced boxes. Selection highlights the node with the theme's
-`selection` color.
+`selection` color. With the perspective camera, `orthogonal` queues and
+stacks stand upright on their layer plane ([section 10.1](#101-orthogonal-queues-and-stacks)).
+A `RectAreaLight` makes the renderer load `RectAreaLightUniformsLib` from
+`three/addons` once (WebGL only).
 
 Layer operations (also on `viz.layers`):
 
@@ -1312,7 +1410,12 @@ What to look at on the page:
   operations;
 - transports (SSE, WebSocket, polling), burst (auto rate mode), metrics rate
   mode, replay with speed control, the OpenTelemetry sample, layer explode and
-  isolate, SVG export, the editable DSL panel and the inspector.
+  isolate, SVG export, the editable DSL panel and the inspector;
+- the DSL panel's **Upload model** and **Sample** controls: load a JSON model
+  or DSL file, which is checked with `validate()` first. Problems are listed
+  with `line:column` or a model path, and an invalid model is not loaded. The
+  `advanced-orthogonal.json` sample shows upright queues and stacks (switch to
+  the perspective camera) and several three.js materials and lights.
 
 The server side shows the event formats a backend has to produce: traversals
 `{from, to, kind, status, duration, size, payload, traceId, ts}` and the

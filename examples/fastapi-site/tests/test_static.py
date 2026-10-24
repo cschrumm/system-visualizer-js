@@ -44,3 +44,27 @@ def test_missing_dist_gives_a_helpful_404(monkeypatch):
         h = c.get("/api/health").json()
         assert h["dist"] is False and h["hint"]
         assert c.get("/").status_code == 200
+
+
+def test_upload_controls_and_samples(client):
+    html = client.get("/").text
+    for element_id in ('id="upload"', 'id="sample"', 'id="validate"', 'id="dslErrors"'):
+        assert element_id in html
+    for name in ("advanced-orthogonal.json", "orthogonal.sv", "invalid.json"):
+        assert name in html
+        assert client.get(f"/static/samples/{name}").status_code == 200
+    sample = client.get("/static/samples/advanced-orthogonal.json").json()
+    assert any(n.get("orthogonal") for n in sample["nodes"])
+
+
+def test_samples_match_the_schema(client):
+    jsonschema = pytest.importorskip("jsonschema")
+    if not (dist_dir() / "schema.json").is_file():
+        pytest.skip("library not built")
+    import json
+
+    schema = json.loads((dist_dir() / "schema.json").read_text())
+    good = client.get("/static/samples/advanced-orthogonal.json").json()
+    jsonschema.validate(good, schema)
+    bad = client.get("/static/samples/invalid.json").json()
+    assert list(jsonschema.Draft202012Validator(schema).iter_errors(bad))

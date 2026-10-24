@@ -7,8 +7,11 @@
  * measured from an anchor: the element named by `at`, or the scene center.
  */
 
-export const LIGHT_TYPES = /** @type {const} */ (['AmbientLight', 'DirectionalLight', 'PointLight', 'SpotLight', 'HemisphereLight']);
-export const MATERIAL_TYPES = /** @type {const} */ (['PhongMaterial', 'PhysicalMaterial', 'NormalMaterial']);
+export const LIGHT_TYPES = /** @type {const} */ (['AmbientLight', 'DirectionalLight', 'PointLight', 'SpotLight', 'HemisphereLight', 'RectAreaLight', 'LightProbe']);
+export const MATERIAL_TYPES = /** @type {const} */ ([
+  'BasicMaterial', 'LambertMaterial', 'PhongMaterial', 'StandardMaterial', 'PhysicalMaterial', 'ToonMaterial',
+  'NormalMaterial', 'MatcapMaterial', 'DepthMaterial', 'DistanceMaterial', 'ShadowMaterial',
+]);
 export const SHADOW_TYPES = /** @type {const} */ (['basic', 'pcf', 'vsm']);
 
 /** Per-type defaults for lights. */
@@ -18,13 +21,159 @@ export const LIGHT_DEFAULTS = {
   PointLight: { color: '#ffffff', intensity: 1, x: 0, y: 0, z: 300, distance: 0, decay: 0, castShadow: false },
   SpotLight: { color: '#ffffff', intensity: 1, x: 0, y: 0, z: 300, distance: 0, decay: 0, angle: 30, penumbra: 0.2, castShadow: false },
   HemisphereLight: { color: '#ffffff', groundColor: '#444444', intensity: 1 },
+  RectAreaLight: { color: '#ffffff', intensity: 1, x: 0, y: 0, z: 300, width: 200, height: 200 },
+  LightProbe: { intensity: 1 },
 };
+
+const SURFACE = { opacity: 1, flatShading: false, wireframe: false };
 
 /** Per-type defaults for materials. */
 export const MATERIAL_DEFAULTS = {
-  PhongMaterial: { color: '#ffffff', specular: '#111111', shininess: 30, emissive: '#000000', opacity: 1, flatShading: false, wireframe: false },
-  PhysicalMaterial: { color: '#ffffff', roughness: 0.5, metalness: 0, clearcoat: 0, clearcoatRoughness: 0, transmission: 0, ior: 1.5, thickness: 0, sheen: 0, emissive: '#000000', opacity: 1, flatShading: false, wireframe: false },
-  NormalMaterial: { opacity: 1, flatShading: false, wireframe: false },
+  BasicMaterial: { color: '#ffffff', opacity: 1, wireframe: false },
+  LambertMaterial: { color: '#ffffff', emissive: '#000000', ...SURFACE },
+  PhongMaterial: { color: '#ffffff', specular: '#111111', shininess: 30, emissive: '#000000', ...SURFACE },
+  StandardMaterial: { color: '#ffffff', roughness: 0.5, metalness: 0, emissive: '#000000', ...SURFACE },
+  PhysicalMaterial: { color: '#ffffff', roughness: 0.5, metalness: 0, clearcoat: 0, clearcoatRoughness: 0, transmission: 0, ior: 1.5, thickness: 0, sheen: 0, emissive: '#000000', ...SURFACE },
+  ToonMaterial: { color: '#ffffff', emissive: '#000000', opacity: 1, wireframe: false },
+  NormalMaterial: { ...SURFACE },
+  MatcapMaterial: { color: '#ffffff', ...SURFACE },
+  DepthMaterial: { opacity: 1, wireframe: false },
+  DistanceMaterial: { opacity: 1 },
+  ShadowMaterial: { color: '#000000', opacity: 1 },
+};
+
+/**
+ * Named values for three.js enum properties; the numbers are the three.js constants
+ * (`DoubleSide`, `AdditiveBlending`, ...), which are accepted as well.
+ * @type {Record<string, Record<string, number>>}
+ */
+export const ENUM_VALUES = {
+  side: { front: 0, back: 1, double: 2 },
+  shadowSide: { front: 0, back: 1, double: 2 },
+  blending: { none: 0, normal: 1, additive: 2, subtractive: 3, multiply: 4, custom: 5 },
+  combine: { multiply: 0, mix: 1, add: 2 },
+  normalMapType: { tangent: 0, object: 1 },
+  depthPacking: { basic: 3200, rgba: 3201, rgb: 3202, rg: 3203 },
+  depthFunc: { never: 0, always: 1, less: 2, lessEqual: 3, equal: 4, greaterEqual: 5, greater: 6, notEqual: 7 },
+};
+
+/**
+ * @typedef {'color' | 'number' | 'boolean' | 'string' | 'enum' | 'vec2' | 'sh'} PropertyKind
+ */
+
+/**
+ * @param {string} names  space-separated
+ * @param {PropertyKind} kind
+ * @returns {Record<string, PropertyKind>}
+ */
+const props = (names, kind) => Object.fromEntries(names.split(' ').map((n) => [n, kind]));
+
+/** @typedef {Record<string, PropertyKind>} PropertyTable */
+
+/**
+ * Settings systemviz adds to every light and material.
+ * @type {PropertyTable}
+ */
+const ENTRY_PROPERTIES = { ...props('type name', 'string'), enabled: 'boolean' };
+
+/**
+ * Scalar settings of three.js `Material`, shared by every material type.
+ * @type {PropertyTable}
+ */
+const MATERIAL_BASE = {
+  ...ENTRY_PROPERTIES,
+  ...props('opacity alphaTest blendSrc blendDst blendEquation blendSrcAlpha blendDstAlpha blendEquationAlpha blendAlpha stencilWriteMask stencilFunc stencilRef stencilFuncMask stencilFail stencilZFail stencilZPass polygonOffsetFactor polygonOffsetUnits', 'number'),
+  ...props('transparent alphaHash alphaToCoverage depthTest depthWrite stencilWrite clipIntersection clipShadows colorWrite polygonOffset dithering premultipliedAlpha forceSinglePass visible toneMapped vertexColors', 'boolean'),
+  ...props('side shadowSide blending depthFunc', 'enum'),
+  blendColor: 'color',
+};
+
+/** @type {PropertyTable} */
+const WIRE = { wireframe: 'boolean', wireframeLinewidth: 'number' };
+/** @type {PropertyTable} */
+const DISPLACEMENT = props('displacementScale displacementBias', 'number');
+/** @type {PropertyTable} */
+const BUMP_NORMAL = { bumpScale: 'number', normalMapType: 'enum', normalScale: 'vec2', ...DISPLACEMENT };
+/** @type {PropertyTable} */
+const EMISSIVE = { emissive: 'color', emissiveIntensity: 'number' };
+/** @type {PropertyTable} */
+const LIGHT_AO = props('lightMapIntensity aoMapIntensity', 'number');
+/** @type {PropertyTable} */
+const ENV = { combine: 'enum', ...props('reflectivity refractionRatio', 'number') };
+/** @type {PropertyTable} */
+const LIT = { color: 'color', ...LIGHT_AO, ...EMISSIVE, ...BUMP_NORMAL, ...WIRE, flatShading: 'boolean', fog: 'boolean' };
+/** @type {PropertyTable} */
+const STANDARD = { ...LIT, ...props('roughness metalness envMapIntensity', 'number') };
+
+/**
+ * Scalar properties per material type: the settings of the three.js class
+ * (`MeshPhongMaterial` for `PhongMaterial`, ...) that are colors, numbers,
+ * booleans, enums or 2D vectors. Texture maps are not supported.
+ * @type {Record<string, Record<string, PropertyKind>>}
+ */
+export const MATERIAL_PROPERTIES = {
+  BasicMaterial: { ...MATERIAL_BASE, color: 'color', ...LIGHT_AO, ...ENV, ...WIRE, fog: 'boolean' },
+  LambertMaterial: { ...MATERIAL_BASE, ...LIT, ...ENV, envMapIntensity: 'number' },
+  PhongMaterial: { ...MATERIAL_BASE, ...LIT, ...ENV, envMapIntensity: 'number', specular: 'color', shininess: 'number' },
+  StandardMaterial: { ...MATERIAL_BASE, ...STANDARD },
+  PhysicalMaterial: {
+    ...MATERIAL_BASE,
+    ...STANDARD,
+    ...props('anisotropy anisotropyRotation clearcoat clearcoatRoughness dispersion ior iridescence iridescenceIOR reflectivity retroreflectivity sheen sheenRoughness specularIntensity thickness transmission attenuationDistance', 'number'),
+    ...props('sheenColor attenuationColor specularColor', 'color'),
+    clearcoatNormalScale: 'vec2',
+  },
+  ToonMaterial: { ...MATERIAL_BASE, color: 'color', ...LIGHT_AO, ...EMISSIVE, ...BUMP_NORMAL, ...WIRE, fog: 'boolean' },
+  NormalMaterial: { ...MATERIAL_BASE, ...BUMP_NORMAL, ...WIRE, flatShading: 'boolean' },
+  MatcapMaterial: { ...MATERIAL_BASE, color: 'color', ...BUMP_NORMAL, ...WIRE, flatShading: 'boolean', fog: 'boolean' },
+  DepthMaterial: { ...MATERIAL_BASE, depthPacking: 'enum', ...DISPLACEMENT, ...WIRE },
+  DistanceMaterial: { ...MATERIAL_BASE, ...DISPLACEMENT },
+  ShadowMaterial: { ...MATERIAL_BASE, color: 'color', fog: 'boolean' },
+};
+
+/**
+ * Settings of every light: systemviz's anchor and offset plus three.js `Light`.
+ * @type {PropertyTable}
+ */
+const LIGHT_BASE = {
+  ...ENTRY_PROPERTIES,
+  at: 'string',
+  ...props('x y z intensity', 'number'),
+  color: 'color',
+  ...props('visible castShadow', 'boolean'),
+};
+
+/**
+ * Scalar properties per light type. `x`, `y`, `z` and `at` place the light
+ * (see {@link resolveAdvanced}); `angle` is in degrees.
+ * @type {Record<string, Record<string, PropertyKind>>}
+ */
+export const LIGHT_PROPERTIES = {
+  AmbientLight: { ...LIGHT_BASE },
+  DirectionalLight: { ...LIGHT_BASE },
+  PointLight: { ...LIGHT_BASE, ...props('distance decay power', 'number') },
+  SpotLight: { ...LIGHT_BASE, ...props('distance decay power angle penumbra', 'number') },
+  HemisphereLight: { ...LIGHT_BASE, groundColor: 'color' },
+  RectAreaLight: { ...LIGHT_BASE, ...props('width height power', 'number') },
+  LightProbe: { ...LIGHT_BASE, sh: 'sh' },
+};
+
+/** Texture properties of three.js materials and lights; not supported in the model. */
+export const TEXTURE_PROPERTIES = /** @type {const} */ ([
+  'map', 'lightMap', 'aoMap', 'emissiveMap', 'bumpMap', 'normalMap', 'displacementMap', 'roughnessMap', 'metalnessMap',
+  'alphaMap', 'envMap', 'specularMap', 'gradientMap', 'matcap', 'anisotropyMap', 'clearcoatMap', 'clearcoatRoughnessMap',
+  'clearcoatNormalMap', 'iridescenceMap', 'iridescenceThicknessMap', 'sheenColorMap', 'sheenRoughnessMap', 'transmissionMap',
+  'thicknessMap', 'specularIntensityMap', 'specularColorMap', 'envMapRotation', 'iridescenceThicknessRange',
+]);
+
+/** three.js classes that cannot shade a mesh, with the reason given by the validator. */
+export const UNSUPPORTED_MATERIALS = {
+  LineBasicMaterial: 'line materials cannot shade nodes or tube edges',
+  LineDashedMaterial: 'line materials cannot shade nodes or tube edges',
+  PointsMaterial: 'points materials cannot shade nodes or tube edges',
+  SpriteMaterial: 'sprite materials cannot shade nodes or tube edges',
+  ShaderMaterial: 'custom shaders are not supported',
+  RawShaderMaterial: 'custom shaders are not supported',
 };
 
 /** Lights every scene starts with; entries with the same name change them. */
@@ -56,6 +205,14 @@ export function canonicalType(name) {
 }
 
 /**
+ * Entries with their `type` in canonical form (`MeshPhongMaterial` -> `PhongMaterial`).
+ * @param {Record<string, any>[] | undefined} entries
+ */
+function canonical(entries) {
+  return (Array.isArray(entries) ? entries : []).map((e) => (e?.type ? { ...e, type: canonicalType(e.type) ?? e.type } : e));
+}
+
+/**
  * Merge entries by name: a later entry changes an earlier one, or replaces it when the type differs.
  * @param {Record<string, any>[]} base
  * @param {Record<string, any>[]} entries
@@ -78,10 +235,10 @@ function mergeByName(base, entries) {
  */
 export function resolveAdvanced(advanced) {
   const a = advanced ?? {};
-  const lights = mergeByName(DEFAULT_LIGHTS, a.lights)
+  const lights = mergeByName(DEFAULT_LIGHTS, canonical(a.lights))
     .filter((l) => l.enabled !== false && LIGHT_DEFAULTS[l.type])
     .map((l) => ({ ...LIGHT_DEFAULTS[l.type], ...l }));
-  const materials = mergeByName([], a.materials)
+  const materials = mergeByName([], canonical(a.materials))
     .filter((m) => m.enabled !== false && MATERIAL_DEFAULTS[m.type])
     .map((m) => ({ ...MATERIAL_DEFAULTS[m.type], ...m }));
   return { lights, materials, shadow: { ...SHADOW_DEFAULTS, ...(a.shadow ?? {}) } };

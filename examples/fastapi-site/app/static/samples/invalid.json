@@ -1,0 +1,16 @@
+{
+  "nodes": [
+    { "id": "api", "kind": "service" },
+    { "id": "orders", "kind": "queue", "capacity": -1, "orthogonal": "yes" }
+  ],
+  "edges": [
+    { "from": "api", "to": "ordrs", "kind": "publish" }
+  ],
+  "advanced": {
+    "materials": [
+      { "type": "StandardMaterial", "name": "metal", "shininess": 80, "map": "steel.png" },
+      { "type": "LineBasicMaterial", "name": "wire" }
+    ],
+    "lights": [{ "type": "PointLight", "name": "lamp", "color": "not-a-color" }]
+  }
+}

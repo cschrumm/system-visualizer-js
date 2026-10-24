@@ -142,7 +142,12 @@ JSON is the canonical format; the DSL compiles to it.
   without a layer takes the layer of its children.
 - Unknown properties are kept and passed through to plugins.
 - `validateModel(json)` checks the schema and references; `normalizeModel(json)`
-  fills defaults.
+  fills defaults. `validate(input)` from `systemviz/dsl` checks DSL text, JSON
+  text or an object in one call and reports `line:column` or a model path.
+- `advanced` accepts every three.js light and mesh material class with its
+  scalar properties (colors, numbers, booleans, enums such as `side=double`).
+- `orthogonal: true` on a queue or stack stands it upright on its layer plane
+  in the 3D perspective view.
 
 Built-in node kinds: `service`, `database`, `cache`, `queue`, `topic` (`bus`),
 `stack`, `tree`, `box`, `client`, `external`, `gateway`, `function`, `storage`.

@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "layers": [
+    { "id": "edge", "z": 0, "label": "Edge" },
+    { "id": "services", "z": 1, "label": "Services" },
+    { "id": "data", "z": 2, "label": "Data" }
+  ],
+  "nodes": [
+    { "id": "web", "kind": "client", "label": "Web client", "layer": "edge" },
+    { "id": "gw", "kind": "gateway", "label": "API gateway", "layer": "edge" },
+    { "id": "api", "kind": "service", "label": "Orders API", "layer": "services", "material": "brushed" },
+    { "id": "orders", "kind": "queue", "label": "orders (upright)", "layer": "services", "capacity": 8, "items": ["o1", "o2", "o3", "o4", "o5"], "orthogonal": true, "material": "toon" },
+    { "id": "retries", "kind": "queue", "label": "retries (flat)", "layer": "services", "capacity": 6, "items": ["r1", "r2"] },
+    { "id": "worker", "kind": "service", "label": "Order worker", "layer": "services", "longRunning": true },
+    { "id": "frames", "kind": "stack", "label": "worker stack (upright)", "layer": "services", "capacity": 6, "items": ["main", "handle", "validate", "persist"], "orthogonal": true },
+    { "id": "db", "kind": "database", "label": "Postgres", "layer": "data", "material": "glass" },
+    { "id": "redis", "kind": "cache", "label": "Redis", "layer": "data" }
+  ],
+  "edges": [
+    { "from": "web", "to": "gw", "kind": "call", "label": "HTTPS" },
+    { "from": "gw", "to": "api", "kind": "call" },
+    { "from": "api", "to": "orders", "kind": "publish" },
+    { "from": "orders", "to": "worker", "kind": "consume" },
+    { "from": "worker", "to": "retries", "kind": "enqueue" },
+    { "from": "worker", "to": "frames", "kind": "push" },
+    { "from": "worker", "to": "db", "kind": "write", "material": "brushed" },
+    { "from": "api", "to": "redis", "kind": "read" }
+  ],
+  "layout": { "engine": "layered", "direction": "DOWN", "nodeGap": 50, "rankGap": 80, "layerGap": 180 },
+  "view": { "picking": true },
+  "advanced": {
+    "lights": [
+      { "name": "sun", "intensity": 1.6, "x": -300 },
+      { "type": "HemisphereLight", "name": "sky", "color": "lightskyblue", "groundColor": "#3b2f2f", "intensity": 0.6 },
+      { "type": "RectAreaLight", "name": "panel", "at": "frames", "y": 160, "z": 120, "width": 160, "height": 80, "color": "#ffd27f", "intensity": 4 },
+      { "type": "SpotLight", "name": "beam", "at": "db", "z": 260, "angle": 25, "penumbra": 0.4, "castShadow": true }
+    ],
+    "materials": [
+      { "type": "MeshStandardMaterial", "name": "default", "roughness": 0.45, "metalness": 0.1 },
+      { "type": "StandardMaterial", "name": "brushed", "roughness": 0.25, "metalness": 0.8 },
+      { "type": "ToonMaterial", "name": "toon", "emissive": "#101010" },
+      { "type": "PhysicalMaterial", "name": "glass", "roughness": 0.05, "transmission": 0.85, "ior": 1.45, "thickness": 4, "opacity": 0.9, "side": "double" }
+    ],
+    "shadow": { "enabled": true, "type": "pcf", "mapSize": 2048 }
+  }
+}

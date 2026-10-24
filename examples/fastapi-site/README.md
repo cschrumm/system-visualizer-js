@@ -37,6 +37,25 @@ cd examples/fastapi-site && python -m app                   # http://127.0.0.1:8
 Environment: `SYSTEMVIZ_PORT` (8000), `SYSTEMVIZ_HOST` (127.0.0.1), `SYSTEMVIZ_RELOAD=1`,
 `SYSTEMVIZ_DIST` (path to a systemviz `dist` directory).
 
+## Uploading a model
+
+The **DSL** panel takes your own model. Use **Upload model** to pick a JSON model
+(`.json`) or DSL text (`.sv`, `.dsl`, `.txt`), or pick one from **Sample**. The
+samples live in `app/static/samples/`:
+
+- `advanced-orthogonal.json`: upright (`orthogonal`) queue and stack, plus standard,
+  toon and physical materials, a hemisphere light and a rect-area light. Switch
+  **Camera** to *perspective* to see the queue and stack stand up.
+- `orthogonal.sv`: the same idea written in the DSL.
+- `invalid.json`: a broken model, to show the error list.
+
+Every upload, and every **Apply** or **Validate**, goes through the library's
+`validate()` (from `systemviz/dsl`, also on the `SystemViz` global). Problems are
+listed with `line:column` for DSL syntax errors or a path such as
+`advanced.materials[0].map` for model errors, and an invalid model is not loaded.
+A valid model replaces the scene and pauses the live stream (its events target
+the server's model). **Reset** brings back the server model and the stream.
+
 ## Endpoints
 
 | Route | Description |

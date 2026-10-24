@@ -1,13 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
+import { ENUM_VALUES } from '../model/advanced.js';
 import {
   AmbientLight,
   DirectionalLight,
   PointLight,
   SpotLight,
   HemisphereLight,
+  RectAreaLight,
+  LightProbe,
+  Vector3,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
   MeshPhongMaterial,
+  MeshStandardMaterial,
   MeshPhysicalMaterial,
+  MeshToonMaterial,
   MeshNormalMaterial,
+  MeshMatcapMaterial,
+  MeshDepthMaterial,
+  MeshDistanceMaterial,
+  ShadowMaterial,
   Color,
   BasicShadowMap,
   PCFShadowMap,
@@ -34,29 +46,56 @@ export function createLight(spec) {
     case 'HemisphereLight': light = new HemisphereLight(color, new Color(spec.groundColor), spec.intensity); break;
     case 'PointLight': light = new PointLight(color, spec.intensity, spec.distance, spec.decay); break;
     case 'SpotLight': light = new SpotLight(color, spec.intensity, spec.distance, spec.angle * DEG, spec.penumbra, spec.decay); break;
+    case 'RectAreaLight': light = new RectAreaLight(color, spec.intensity, spec.width, spec.height); break;
+    case 'LightProbe':
+      light = new LightProbe();
+      light.intensity = spec.intensity;
+      if (Array.isArray(spec.sh)) spec.sh.forEach((c, i) => light.sh.coefficients[i]?.copy(new Vector3(c[0], c[1], c[2])));
+      break;
     default: light = new DirectionalLight(color, spec.intensity); break;
   }
+  if (spec.power != null && 'power' in light) light.power = spec.power;
+  if (spec.visible != null) light.visible = spec.visible;
   light.name = spec.name;
   light.userData = { spec };
   return light;
 }
 
+/** three.js class per material type. */
+const MATERIAL_CLASSES = {
+  BasicMaterial: MeshBasicMaterial,
+  LambertMaterial: MeshLambertMaterial,
+  PhongMaterial: MeshPhongMaterial,
+  StandardMaterial: MeshStandardMaterial,
+  PhysicalMaterial: MeshPhysicalMaterial,
+  ToonMaterial: MeshToonMaterial,
+  NormalMaterial: MeshNormalMaterial,
+  MatcapMaterial: MeshMatcapMaterial,
+  DepthMaterial: MeshDepthMaterial,
+  DistanceMaterial: MeshDistanceMaterial,
+  ShadowMaterial,
+};
+
 /**
  * three.js material for a resolved material spec. Colors multiply the per-node
- * instance colors, so the default white keeps the kind colors. Attributes the
- * material does not have are ignored.
+ * instance colors, so the default white keeps the kind colors. Enum names
+ * (`side=double`) become three.js constants; attributes the material does not
+ * have are ignored.
  * @param {Record<string, any>} spec
  * @returns {Material}
  */
 export function createMaterial(spec) {
   const { type, name, enabled, transparent, ...rest } = spec;
   void enabled;
+  const Class = /** @type {any} */ (MATERIAL_CLASSES)[type] ?? MeshPhysicalMaterial;
   /** @type {any} */
-  const material = type === 'NormalMaterial' ? new MeshNormalMaterial() : type === 'PhongMaterial' ? new MeshPhongMaterial() : new MeshPhysicalMaterial();
+  const material = new Class();
   for (const [k, v] of Object.entries(rest)) {
     const current = material[k];
     if (current === undefined || typeof current === 'function') continue;
     if (current?.isColor) current.set(v);
+    else if (current?.isVector2) current.set(...(typeof v === 'number' ? [v, v] : v));
+    else if (ENUM_VALUES[k] && typeof v === 'string') material[k] = ENUM_VALUES[k][v] ?? material[k];
     else material[k] = v;
   }
   material.transparent = transparent ?? material.opacity < 1;

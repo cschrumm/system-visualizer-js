@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createSystemViz } from 'systemviz';
 import { threeRenderer, makeLabelSprite } from 'systemviz/three';
-import { InstancedMesh, LineSegments, LineDashedMaterial, Object3D } from 'three';
+import { InstancedMesh, LineSegments, LineDashedMaterial, Object3D, Matrix4, Vector3, Quaternion } from 'three';
 import { demoModel, clock } from '../helpers/fixtures.js';
 import { fakeRenderer } from '../helpers/fakes.js';
 
@@ -87,5 +87,76 @@ describe('three renderer (headless)', () => {
   });
   it('label sprites need a document', () => {
     expect(makeLabelSprite('x', { color: '#fff' })).toBeNull();
+  });
+});
+
+describe('orthogonal queues and stacks', () => {
+  const model = () => ({
+    nodes: [
+      { id: 'api', kind: 'service' },
+      { id: 'q', kind: 'queue', capacity: 4, items: ['a', 'b'], orthogonal: true },
+      { id: 's', kind: 'stack', capacity: 4, items: ['f1', 'f2', 'f3'], orthogonal: true },
+      { id: 'flat', kind: 'queue', capacity: 2, items: ['x'] },
+    ],
+    edges: [{ from: 'api', to: 'q', kind: 'publish' }],
+  });
+  const itemPositions = (r, id) => {
+    const out = [];
+    for (const mesh of r.disposables.filter((o) => o instanceof InstancedMesh && o.userData.type === 'items')) {
+      mesh.userData.entries.forEach(({ n }, i) => {
+        if (n.id !== id) return;
+        const m = new Matrix4();
+        mesh.getMatrixAt(i, m);
+        out.push(new Vector3().setFromMatrixPosition(m));
+      });
+    }
+    return out;
+  };
+  const nodeMatrix = (r, id) => {
+    const { mesh, index } = r.nodeIndex.get(id);
+    const m = new Matrix4();
+    mesh.getMatrixAt(index, m);
+    const pos = new Vector3(), q = new Quaternion(), scale = new Vector3();
+    m.decompose(pos, q, scale);
+    return { pos, scale };
+  };
+
+  it('stands upright in the perspective view', async () => {
+    const { r } = await setup({ camera: 'perspective' }, model());
+    const s = r.scene.nodeById.get('s');
+    expect(s.orthogonal).toBe(true);
+    expect(r.scene.nodeById.get('flat').orthogonal).toBe(false);
+    // the body rises to the node height
+    expect(nodeMatrix(r, 's').scale.y).toBeCloseTo(s.height);
+    // stack frames climb: elevation grows with the index, the plane position stays put
+    const frames = itemPositions(r, 's');
+    expect(frames).toHaveLength(3);
+    expect(frames[1].y).toBeGreaterThan(frames[0].y);
+    expect(frames[2].y).toBeGreaterThan(frames[1].y);
+    expect(new Set(frames.map((p) => p.z.toFixed(3))).size).toBe(1);
+    // queue slots share one elevation above the plane
+    const slots = itemPositions(r, 'q');
+    expect(slots.every((p) => p.y > 10)).toBe(true);
+    expect(r.disposables.filter((o) => o.userData.type === 'footprint').map((o) => o.userData.id).sort()).toEqual(['q', 's']);
+  });
+  it('lies flat in the top view and follows camera switches', async () => {
+    const { r } = await setup({ camera: 'orthographic' }, model());
+    const s = r.scene.nodeById.get('s');
+    expect(nodeMatrix(r, 's').scale.y).toBeCloseTo(s.depth);
+    const flat = itemPositions(r, 's');
+    expect(new Set(flat.map((p) => p.y.toFixed(3))).size).toBe(1);
+    expect(r.disposables.some((o) => o.userData.type === 'footprint')).toBe(false);
+    r.setCamera('perspective');
+    expect(nodeMatrix(r, 's').scale.y).toBeCloseTo(s.height);
+    r.setCamera('orthographic');
+    expect(nodeMatrix(r, 's').scale.y).toBeCloseTo(s.depth);
+  });
+  it('applies through styles', async () => {
+    const m = model();
+    for (const n of m.nodes) delete n.orthogonal;
+    m.styles = { stack: { orthogonal: true } };
+    const { r } = await setup({ camera: 'perspective' }, m);
+    expect(r.scene.nodeById.get('s').orthogonal).toBe(true);
+    expect(r.scene.nodeById.get('q').orthogonal).toBe(false);
   });
 });

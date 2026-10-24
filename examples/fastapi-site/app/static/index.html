@@ -82,12 +82,23 @@
 
       <section>
         <h2>DSL</h2>
+        <div class="row">
+          <label class="upload">Upload model <input id="upload" type="file" accept=".json,.sv,.dsl,.txt,application/json,text/plain" /></label>
+          <label>Sample <select id="sample">
+            <option value="">choose…</option>
+            <option value="advanced-orthogonal.json">advanced-orthogonal.json</option>
+            <option value="orthogonal.sv">orthogonal.sv (DSL)</option>
+            <option value="invalid.json">invalid.json (shows errors)</option>
+          </select></label>
+        </div>
         <textarea id="dsl" spellcheck="false"></textarea>
         <div class="row">
           <button id="apply">Apply</button>
+          <button id="validate">Validate</button>
           <button id="reset">Reset</button>
           <span id="dslStatus" class="muted"></span>
         </div>
+        <ul id="dslErrors" class="errors" hidden></ul>
       </section>
     </aside>
 

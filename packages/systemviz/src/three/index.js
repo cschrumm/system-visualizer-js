@@ -83,6 +83,8 @@ import { createLight, createMaterial, shadowMapType } from './advanced.js';
 
 /** @type {ThreeRendererInstance | null} the renderer Escape applies to when several share a page */
 let lastPicked = null;
+/** @type {Promise<void> | null} loading the RectAreaLight tables (once per page) */
+let rectAreaReady = null;
 
 const SHAPES = /** @type {const} */ (['box', 'rounded', 'cylinder', 'bar', 'sphere', 'plane', 'hexagon', 'capsule', 'frame']);
 
@@ -317,12 +319,27 @@ export class ThreeRendererInstance {
       this.lights.add(light);
       if (light.target) this.lights.add(light.target);
     }
+    if (adv.lights.some((l) => l.type === 'RectAreaLight')) this._initRectAreaLights();
     if (this.renderer?.shadowMap) {
       this.renderer.shadowMap.enabled = shadows;
       this.renderer.shadowMap.type = shadowMapType(adv.shadow.type);
     }
     // compiled programs depend on the lights and the shadow setup
     for (const m of [this.nodeMaterial, this.itemMaterial, ...this.materials.values()]) m.needsUpdate = true;
+  }
+
+  /**
+   * Standard and physical materials need the area-light lookup tables from
+   * three/addons (WebGL only); loaded once, the first time a RectAreaLight appears.
+   */
+  _initRectAreaLights() {
+    if (rectAreaReady || !this.renderer?.isWebGLRenderer) return;
+    rectAreaReady = import('three/addons/lights/RectAreaLightUniformsLib.js')
+      .then((mod) => {
+        mod.RectAreaLightUniformsLib.init();
+        for (const m of this.materials.values()) m.needsUpdate = true;
+      })
+      .catch(() => {});
   }
 
   /**
@@ -344,7 +361,7 @@ export class ThreeRendererInstance {
       const light = /** @type {any} */ (obj);
       const spec = light.userData.spec;
       // ambient and hemisphere lights have no position (a hemisphere light's position is its up direction)
-      if (!spec || light.isAmbientLight || light.isHemisphereLight) continue;
+      if (!spec || light.isAmbientLight || light.isHemisphereLight || light.isLightProbe) continue;
       const anchor = (spec.at && (scene.nodeById.get(spec.at) ?? scene.groupById.get(spec.at))) || { x: b.cx, y: b.cy, z: b.cz };
       const target = this._pos(anchor.x, anchor.y, anchor.z);
       light.position.copy(target).add(new Vector3(spec.x ?? 0, spec.z ?? 0, spec.y ?? 0));
@@ -352,6 +369,8 @@ export class ThreeRendererInstance {
         light.target.position.copy(target);
         light.target.updateMatrixWorld();
       }
+      // area lights have no target object; they face their anchor
+      if (light.isRectAreaLight && !light.position.equals(target)) light.lookAt(target);
       if (!light.castShadow) continue;
       const cam = light.shadow.camera;
       const dist = light.position.distanceTo(target);
@@ -539,9 +558,17 @@ export class ThreeRendererInstance {
         mesh.frustumCulled = false;
         mesh.userData = { type: 'items', entries: list };
         list.forEach(({ n, it }, i) => {
-          const p = this._pos(n.x + it.x, n.y + it.y, n.z);
-          p.y += n.depth + (it.depth ?? 6) / 2 + 0.5;
-          this._tmpMatrix.compose(p, this._tmpQuat.identity(), this._tmpScale.set(it.width, it.depth ?? 6, it.height));
+          const d = it.depth ?? 6;
+          if (this._isUpright(n)) {
+            // on the panel's front face: the micro layout's y axis becomes elevation
+            const p = this._pos(n.x + it.x, n.y + n.depth / 2 + d / 2 + 0.5, n.z);
+            p.y += n.height / 2 - it.y;
+            this._tmpMatrix.compose(p, this._tmpQuat.identity(), this._tmpScale.set(it.width, it.height, d));
+          } else {
+            const p = this._pos(n.x + it.x, n.y + it.y, n.z);
+            p.y += n.depth + d / 2 + 0.5;
+            this._tmpMatrix.compose(p, this._tmpQuat.identity(), this._tmpScale.set(it.width, d, it.height));
+          }
           mesh.setMatrixAt(i, this._tmpMatrix);
         });
         mesh.instanceMatrix.needsUpdate = true;
@@ -565,6 +592,17 @@ export class ThreeRendererInstance {
         this.root.add(lines);
         this.disposables.push(lines);
       }
+    }
+
+    // footprints under upright queues and stacks, so edges still end on something
+    for (const n of scene.nodes) {
+      if (!this._isUpright(n)) continue;
+      const plate = new Mesh(this.geometries.get('plane'), new MeshBasicMaterial({ color: new Color(n.style.color), transparent: true, opacity: 0.3, depthWrite: false }));
+      plate.scale.set(n.width, 1, n.height);
+      plate.position.copy(this._pos(n.x, n.y, n.z)).y += 0.5;
+      plate.userData = { type: 'footprint', shape: 'plane', id: n.id, base: { x: n.x, y: n.y, z: n.z }, lift: 0.5 };
+      groupFor(n.layer).add(plate);
+      this.disposables.push(plate);
     }
 
     // pulse rings for long-running services
@@ -601,8 +639,11 @@ export class ThreeRendererInstance {
           }
         } else {
           const isPrimitive = (n.items?.length ?? 0) > 0 || n.kind === 'queue' || n.kind === 'stack' || n.kind === 'tree';
-          const ly = isPrimitive ? n.y - n.height / 2 + 10 : n.y;
-          this._addLabel(n.id, label, n.x, ly, n.z, n.depth + 2, isPrimitive ? theme.text : color, groupFor(n.layer), 'center');
+          if (this._isUpright(n)) this._addLabel(n.id, label, n.x, n.y, n.z, n.height + 14, theme.text, groupFor(n.layer), 'center');
+          else {
+            const ly = isPrimitive ? n.y - n.height / 2 + 10 : n.y;
+            this._addLabel(n.id, label, n.x, ly, n.z, n.depth + 2, isPrimitive ? theme.text : color, groupFor(n.layer), 'center');
+          }
         }
       }
     }
@@ -715,6 +756,14 @@ export class ThreeRendererInstance {
    * @param {InstancedMesh} mesh @param {number} i @param {PositionedNode} n @param {number} x @param {number} y @param {number} z
    */
   _setNodeMatrix(mesh, i, n, x, y, z) {
+    if (this._isUpright(n)) {
+      // a panel standing on the layer plane: footprint width x depth, rising to the node's height
+      const p = this._pos(x, y, z, this._tmpPos);
+      p.y += n.height / 2;
+      this._tmpMatrix.compose(p, this._tmpQuat.identity(), this._tmpScale.set(n.width, n.height, n.depth));
+      mesh.setMatrixAt(i, this._tmpMatrix);
+      return;
+    }
     const p = this._pos(x, y, z, this._tmpPos);
     p.y += n.depth / 2;
     const q = this._tmpQuat.identity();
@@ -722,6 +771,16 @@ export class ThreeRendererInstance {
     const s = n.style.shape === 'capsule' ? this._tmpScale.set(n.height, n.width, n.depth) : this._tmpScale.set(n.width, n.depth, n.height);
     this._tmpMatrix.compose(p, q, s);
     mesh.setMatrixAt(i, this._tmpMatrix);
+  }
+
+  /**
+   * Whether a node is drawn standing at a right angle to its layer plane: an
+   * `orthogonal` queue or stack, and only under the perspective camera (the top
+   * view would show just its edge).
+   * @param {PositionedNode} n
+   */
+  _isUpright(n) {
+    return Boolean(n.orthogonal) && this.camera === this.persp;
   }
 
   /** @param {import('three').Material} m  materials owned by the renderer, not by one mesh */
@@ -1025,6 +1084,8 @@ export class ThreeRendererInstance {
   setCamera(kind) {
     this.camera = kind === 'perspective' ? this.persp : this.ortho;
     if (this.controls) this.controls.object = this.camera;
+    // orthogonal queues and stacks stand up only in the perspective view
+    if (this.scene?.nodes.some((n) => n.orthogonal)) this.setScene(this.scene, { animate: false });
     this.fit();
     this._refocus();
   }

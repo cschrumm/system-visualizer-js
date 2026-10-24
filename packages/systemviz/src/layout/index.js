@@ -7,6 +7,7 @@ import { treeEngine } from './engines/tree.js';
 import { gridEngine, manualEngine, forceEngine } from './engines/simple.js';
 import { orthogonalRouter } from './routing/orthogonal.js';
 import { straightRouter, polylineRouter } from './routing/straight.js';
+import { stackMicroLayout, queueMicroLayout } from './micro/index.js';
 
 export { layeredEngine, treeEngine, gridEngine, manualEngine, forceEngine, orthogonalRouter, straightRouter, polylineRouter };
 export { layeredLayout } from './engines/layered.js';
@@ -270,6 +271,7 @@ export async function runLayout(graph, ctx) {
     const p = /** @type {any} */ (placed.get(id));
     if (node) {
       const kind = registry.getKind(node.kind);
+      const style = resolveNodeStyle(node, kind, theme, styles);
       /** @type {PositionedNode} */
       const pn = {
         id,
@@ -280,10 +282,12 @@ export async function runLayout(graph, ctx) {
         layer: a.layer,
         parent: node.parent ?? null,
         longRunning: Boolean(node.longRunning),
+        // only queues and stacks (and kinds built on their micro layouts) can stand upright
+        orthogonal: Boolean(node.orthogonal ?? /** @type {any} */ (style).orthogonal) && (kind?.layout === stackMicroLayout || kind?.layout === queueMicroLayout),
         capacity: node.capacity,
         items: p.items,
         meta: p.meta,
-        style: resolveNodeStyle(node, kind, theme, styles),
+        style,
         ports: node.ports,
         data: node,
       };

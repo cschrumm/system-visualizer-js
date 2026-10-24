@@ -22,6 +22,11 @@ services. Push events in from your application or pull them from an endpoint.
 - Plain ES modules with JSDoc types (`.d.ts` generated), tree-shakeable, shipped
   unbundled for bundlers plus minified / unminified browser bundles.
 
+Full reference: [docs/USAGE.md](https://github.com/cschrumm/system-visualizer-js/blob/main/docs/USAGE.md) covers the model, the DSL, layout,
+traffic, structural events, primitives, sources, renderers, the custom element,
+themes, extension points and the adapter packages.
+[docs/detailed_dsl.md](https://github.com/cschrumm/system-visualizer-js/blob/main/docs/detailed_dsl.md) is the detailed DSL reference.
+
 ## Install
 
 ```sh
@@ -272,7 +277,7 @@ themes, input sources, DSL keywords and interaction plugins
   platform (four layers, groups and a drill-down box, queues with a dead-letter queue, a topic,
   a stack, a tree, ports) and streams simulated traffic over SSE, WebSocket or polling, with
   server-driven phases (surge, scale-out, incident, maintenance), replay, an OpenTelemetry
-  sample and SVG export. See [its README](examples/fastapi-site/README.md); run with
+  sample and SVG export. See [its README](https://github.com/cschrumm/system-visualizer-js/blob/main/examples/fastapi-site/README.md); run with
   `pnpm build` then `pnpm example`.
 - `apps/playground` — the Vite playground used during development (`pnpm dev`).
 

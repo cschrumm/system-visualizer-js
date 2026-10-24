@@ -388,105 +388,40 @@ The SVG renderer ignores `advanced` and `material`.
 }
 ```
 
-**Lights.** A list of `{ type, name, ...settings }`. Every scene starts with two
-preconfigured lights, `ambient` and the directional light `sun`. An entry whose
-`name` matches one of them changes it (the `type` can be left out), an entry
-with a new name adds a light, and `enabled: false` removes one.
+The three parts in short:
 
-Positions are offsets in scene units from an anchor: `x` and `y` in the
-layout plane, `z` upward. The anchor is the node or group named by `at`, or the
-center of the scene, so the sun keeps its angle wherever the layout puts the
-nodes. Directional and spot lights point at their anchor.
+- **Lights**: a list of `{ type, name, ...settings }`. Every scene starts with
+  `ambient` and the directional `sun`. An entry with one of those names changes
+  that light, a new name adds one, and `enabled: false` removes one. Positions
+  are offsets from an anchor (the node or group named by `at`, else the scene
+  center): `x` and `y` in the layout plane, `z` upward. Every three.js light
+  type is available: `AmbientLight`, `DirectionalLight`, `PointLight`,
+  `SpotLight`, `HemisphereLight`, `RectAreaLight` and `LightProbe`.
+- **Materials**: a list of `{ type, name, ...settings }`. The **first** one is
+  the default for every node; others are applied with `material=<name>` on a
+  node, an edge or a style. A material's `color` multiplies the kind and heat
+  colors, so leave it white unless you want a tint. Every three.js mesh
+  material can be used (`BasicMaterial` ... `PhysicalMaterial`, `ToonMaterial`,
+  `NormalMaterial` and the rest), by short name, class name
+  (`MeshStandardMaterial`) or lower-case short form (`standard`). Edges with a
+  material are drawn as tubes in a copy of it tinted with the edge color.
+- **Shadow**: off unless `enabled` is true (`threeRenderer({ shadows })`
+  overrides it). Only lights with `castShadow` cast shadows, which by default
+  is just the `sun`. Nodes and tubes cast and receive them; `receivers` picks
+  where else they land (`layers`, `ground` or `none`).
 
-| Type | Defaults |
-|---|---|
-| `AmbientLight` | `color=#ffffff intensity=1`; the preconfigured `ambient` has `intensity=1.6` |
-| `DirectionalLight` | `color=#ffffff intensity=1 x=300 y=400 z=800 castShadow=false`; the preconfigured `sun` has `intensity=1.4 castShadow=true` |
-| `PointLight` | `color=#ffffff intensity=1 x=0 y=0 z=300 distance=0 decay=0 castShadow=false` |
-| `SpotLight` | as `PointLight`, plus `angle=30` (degrees, the cone's half angle) and `penumbra=0.2` |
-| `HemisphereLight` | `color=#ffffff groundColor=#444444 intensity=1`; sky color from above, ground color from below |
-| `RectAreaLight` | `color=#ffffff intensity=1 x=0 y=0 z=300 width=200 height=200`; a rectangular panel facing its anchor. It lights only `StandardMaterial` and `PhysicalMaterial` and casts no shadows |
-| `LightProbe` | `intensity=1`; ambient light from 9 spherical-harmonic coefficients in `sh` (`[[r, g, b], ...]`, JSON only) |
+Every **scalar** property of the three.js class can be set: colors, numbers,
+booleans and enums by name or constant. Texture properties and line, points,
+sprite and shader materials are not supported, and `validateModel()` reports
+them ([section 4.9](#49-validation-and-normalization)). The property lists are
+exported as `MATERIAL_PROPERTIES`, `LIGHT_PROPERTIES` and `ENUM_VALUES`.
 
-Lights also take `power` (point, spot and area lights) and `visible`, as on
-the three.js classes. `type` may be written as the three.js class name or a
-short form (`point`, `spot`, `rectarea`, ...).
-
-`distance=0` means the light reaches everything, and `decay=0` keeps the
-intensity constant with distance, so `intensity` means the same thing for
-point and spot lights as for the sun. Set `decay=2` for physically based
-falloff (then intensities need to be much larger).
-
-**Materials.** A list of `{ type, name, ...settings }`. The **first** material
-is the default for every node; any other is applied with `material=<name>` on a
-node or edge (or in a style, e.g. `style #db material=glass`). Nodes keep
-their kind colors and heat colors: a material's `color` multiplies them, so
-leave it white unless you want a tint.
-
-Every three.js mesh material can be used. `type` is the short name below, the
-three.js class name (`MeshStandardMaterial`), or a lower-case short form
-(`standard`, `toon`, ...):
-
-| Type | three.js class | Defaults |
-|---|---|---|
-| `BasicMaterial` | `MeshBasicMaterial` | `color=#ffffff opacity=1 wireframe=false`; unlit |
-| `LambertMaterial` | `MeshLambertMaterial` | `color=#ffffff emissive=#000000 opacity=1 flatShading=false wireframe=false`; the look of nodes without `advanced` |
-| `PhongMaterial` | `MeshPhongMaterial` | `color=#ffffff specular=#111111 shininess=30 emissive=#000000 opacity=1 flatShading=false wireframe=false` |
-| `StandardMaterial` | `MeshStandardMaterial` | `color=#ffffff roughness=0.5 metalness=0 emissive=#000000 opacity=1 flatShading=false wireframe=false` |
-| `PhysicalMaterial` | `MeshPhysicalMaterial` | `color=#ffffff roughness=0.5 metalness=0 clearcoat=0 clearcoatRoughness=0 transmission=0 ior=1.5 thickness=0 sheen=0 emissive=#000000 opacity=1 flatShading=false wireframe=false` |
-| `ToonMaterial` | `MeshToonMaterial` | `color=#ffffff emissive=#000000 opacity=1 wireframe=false`; cel shading |
-| `NormalMaterial` | `MeshNormalMaterial` | `opacity=1 flatShading=false wireframe=false`. Colors by surface direction, so kind colors, heat and the selection highlight do not show |
-| `MatcapMaterial` | `MeshMatcapMaterial` | `color=#ffffff opacity=1 flatShading=false wireframe=false`; without a matcap texture it shades flat |
-| `DepthMaterial` | `MeshDepthMaterial` | `opacity=1 wireframe=false`; gray by distance to the camera |
-| `DistanceMaterial` | `MeshDistanceMaterial` | `opacity=1`; meant for point-light shadow maps |
-| `ShadowMaterial` | `ShadowMaterial` | `color=#000000 opacity=1`; invisible except for the shadows it receives |
-
-Besides the defaults, every **scalar** property of the three.js class can be
-set: colors, numbers, booleans and enums. Some examples are `emissiveIntensity`,
-`envMapIntensity`, `sheenColor`, `iridescence`, `alphaTest`, `depthWrite`,
-`toneMapped` and `polygonOffset`. Enums take a name or the three.js constant:
-
-| Setting | Names |
-|---|---|
-| `side`, `shadowSide` | `front`, `back`, `double` |
-| `blending` | `none`, `normal`, `additive`, `subtractive`, `multiply`, `custom` |
-| `combine` | `multiply`, `mix`, `add` |
-| `normalMapType` | `tangent`, `object` |
-| `depthPacking` | `basic`, `rgba`, `rgb`, `rg` |
-| `depthFunc` | `never`, `always`, `less`, `lessEqual`, `equal`, `greaterEqual`, `greater`, `notEqual` |
-
-`normalScale` and `clearcoatNormalScale` take a number or `[x, y]`. Colors are
-`#rgb`, `#rrggbb`, `rgb()`, `hsl()`, a CSS color name or a `0xRRGGBB` number.
-Texture properties (`map`, `normalMap`, `envMap`, ...) are not supported. Line,
-points, sprite and shader materials cannot shade a mesh, so they are rejected.
-`validateModel()` reports a setting the type does not have, a value of the
-wrong kind, and either of those unsupported cases ([section 4.9](#49-validation-and-normalization)).
-The lists are exported as `MATERIAL_PROPERTIES`, `LIGHT_PROPERTIES` and
-`ENUM_VALUES`.
-
-An `opacity` below 1 makes the material transparent. Edges with a material are
-drawn as tubes (radius = the edge `width`, at least 1) in a copy of the
-material tinted with the edge color; tubes are never dashed. Edges without a
-material stay lines, so the default material only affects nodes. Queue slots,
-stack frames, group slabs and layer planes keep their built-in look.
-
-**Shadow.** Shadows are off unless `enabled` is true (`threeRenderer({ shadows })`
-overrides it). Lights cast shadows when their `castShadow` is true, which by
-default is only the `sun`.
-
-| Setting | Default | Meaning |
-|---|---|---|
-| `enabled` | false | turn shadows on |
-| `type` | `pcf` | shadow map filtering: `basic` (hard), `pcf` (filtered, softened by `radius`) or `vsm` |
-| `mapSize` | 2048 | shadow map resolution per light (pixels per side) |
-| `bias` | -0.0005 | depth bias against shadow acne |
-| `normalBias` | 0.02 | offset along the surface normal, also against acne |
-| `radius` | 4 | blur radius for `pcf` and `vsm` |
-| `opacity` | 0.25 | darkness of shadows on the layer planes |
-| `receivers` | `layers` | where shadows land besides nodes: `layers` (each layer plane), `ground` (one plane under the whole scene) or `none` |
-
-Nodes and tubes cast and receive shadows. The sun's shadow camera is fitted to
-the scene after every layout.
+The full reference, with every type's defaults and settings, the enum names
+and the shadow settings, is in the DSL guide:
+[lights](detailed_dsl.md#42-lights), [materials](detailed_dsl.md#43-materials),
+[settings and enums](detailed_dsl.md#44-settings-values-and-enums),
+[shadows](detailed_dsl.md#45-shadows) and
+[what is not supported](detailed_dsl.md#46-what-is-not-supported).
 
 ### 4.9 Validation and normalization
 
@@ -633,7 +568,7 @@ api -> db material=matte
 ```
 
 Keys are camelCased as everywhere in the DSL (`map-size` sets `mapSize`).
-Defaults for every setting are in [section 4.8](#48-lights-materials-and-shadow).
+Defaults for every setting are in the [DSL guide](detailed_dsl.md#4-the-advanced-block).
 
 ### 5.2 Values
 
@@ -1030,25 +965,15 @@ Items can be any value; strings become `{ id, label }`. Behaviour worth knowing:
 
 ### 10.1 Orthogonal queues and stacks
 
-By default a queue's slots and a stack's frames lie on the node's top face,
-flat on the layer plane, which is what the top view shows. With
-`orthogonal: true` (DSL flag `orthogonal`, or `style queue orthogonal` /
-`style stack orthogonal` for every node of the kind), the item boxes stand
-**at a right angle to the base box, on top of it**, in the 3D perspective view.
-The base box itself still lies on its layer plane.
-
-- A stack's frames are stacked upward from the base's top face, bottom frame
-  first, so the top of the stack is highest and pushes make the tower taller.
-- A queue's slots stand up on the base as a row of upright boxes.
-- The label stays on the base.
-
-The option only affects the perspective camera of the three.js renderer. The
-top (orthographic) view and the SVG renderer draw the items flat as before,
-because seen from above upright boxes would only show their edges.
-`viz.renderer.setCamera()` switches the drawing with the camera. Layout is
-unchanged, so switching never moves other nodes.
-Kinds registered with the stack or queue micro layout support the option too;
-it is ignored on other kinds.
+With `orthogonal: true` (DSL flag `orthogonal`, or `style queue orthogonal` /
+`style stack orthogonal` for every node of the kind), a queue's slots and a
+stack's frames stand **at a right angle on top of the base box** instead of
+lying on its top face. The base box stays on its layer plane, and the layout
+does not change. This only shows in the perspective camera of the three.js
+renderer: the top view and the SVG renderer draw the items flat, and
+`viz.renderer.setCamera()` redraws them to match. See
+[the DSL guide](detailed_dsl.md#5-orthogonal-queues-and-stacks) for the details
+and every way to set the flag.
 
 ```json
 { "id": "frames", "kind": "stack", "items": ["main", "handle"], "orthogonal": true }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { labelTextColor } from '../util/color.js';
-import { defaultColorizeNode } from '../traffic/engine.js';
+import { defaultColorizeNode } from '../theme.js';
 import { boundsInfo } from '../layout/scene.js';
 
 /** @typedef {import('../viz.js').RendererInstance} RendererInstance */

@@ -63,14 +63,3 @@ export function sideNormal(side) {
     default: return { x: 1, y: 0 };
   }
 }
-
-/**
- * Resolve an explicit port into a boundary point and its side.
- * @param {Rect} r
- * @param {PortModel | undefined} port
- * @param {{ x: number, y: number }} towards fallback target
- */
-export function portPoint(r, port, towards) {
-  const side = port?.side ?? facingSide(r, towards);
-  return { side, point: sidePoint(r, side, port?.position ?? 0.5) };
-}

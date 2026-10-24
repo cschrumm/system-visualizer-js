@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { mix } from './util/color.js';
+import { clamp } from './util/math.js';
 
 /**
  * @typedef {object} Theme
@@ -109,4 +111,21 @@ export function resolveTheme(input, registryThemes) {
     kinds: { ...base.kinds, ...(input.kinds ?? {}) },
     edgeKinds: { ...base.edgeKinds, ...(input.edgeKinds ?? {}) },
   };
+}
+
+/**
+ * Default node colorization: base color warms up with request rate and turns
+ * towards the error color with the error ratio.
+ * @param {import('./layout/scene.js').PositionedNode} node
+ * @param {import('./traffic/engine.js').NodeStats | undefined} stats
+ * @param {Theme} theme
+ * @returns {string}
+ */
+export function defaultColorizeNode(node, stats, theme) {
+  const base = node.style.color;
+  if (!stats) return base;
+  const hot = clamp(stats.heat / theme.heat.scale, 0, 1);
+  let c = hot > 0.001 ? mix(base, theme.heat.hot, hot * 0.85) : base;
+  if (stats.errorRatio > 0.001) c = mix(c, theme.heat.error, clamp(stats.errorRatio, 0, 1) * 0.9);
+  return c;
 }

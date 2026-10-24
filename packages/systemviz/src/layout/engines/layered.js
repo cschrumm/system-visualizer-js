@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { makeTransform } from './transform.js';
 
 /**
  * `layered` (a.k.a. `layered-lite`): a compact, dependency-free Sugiyama layout.
@@ -411,21 +412,6 @@ export function placeRank(rank, desired, gap) {
     b.nodes.forEach((n, i) => {
       n.x = b.left + b.offsets[i] + n.w / 2;
     });
-  }
-}
-
-/**
- * @param {string} direction
- * @param {number} W
- * @param {number} H
- * @returns {(x: number, y: number) => { x: number, y: number }}
- */
-export function makeTransform(direction, W, H) {
-  switch (direction) {
-    case 'RIGHT': return (x, y) => ({ x: y, y: x });
-    case 'LEFT': return (x, y) => ({ x: H - y, y: x });
-    case 'UP': return (x, y) => ({ x, y: H - y });
-    default: return (x, y) => ({ x, y });
   }
 }
 

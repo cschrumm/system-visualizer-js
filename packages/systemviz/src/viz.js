@@ -5,7 +5,7 @@ import { createRegistry } from './registry.js';
 import { resolveTheme } from './theme.js';
 import { runLayout, installBuiltinLayouts, computeNodeSize } from './layout/index.js';
 import { installBuiltinPrimitives, applyPrimitiveOp } from './primitives/index.js';
-import { TrafficEngine, defaultColorizeNode } from './traffic/engine.js';
+import { TrafficEngine } from './traffic/engine.js';
 import { createSource, installBuiltinSources } from './adapters/index.js';
 import { svgRenderer, renderToString } from './svg/index.js';
 import { isStackOrQueueKind } from './layout/micro/kinds.js';
@@ -101,6 +101,8 @@ export class SystemViz extends Emitter {
     this.hooks = { ...(options.hooks ?? {}) };
     this.transition = { duration: 400, ...(options.transition ?? {}) };
     this.autoLayout = options.autoLayout ?? true;
+    /** true while load() replaces the graph, so its change events do not trigger a relayout */
+    this.autoLayoutSuspended = false;
     /** @type {PositionedScene | null} */
     this.scene = null;
     this.traffic = new TrafficEngine({ graph: this.graph, registry: this.registry, theme: this.theme, ...(options.traffic ?? {}) });
@@ -459,7 +461,6 @@ export class SystemViz extends Emitter {
     this.renderer?.dispose();
     this.renderer = null;
     this.traffic.clear();
-    this.traffic.clear();
     this.clear();
   }
 }
@@ -473,4 +474,3 @@ export function createSystemViz(container, options) {
   return new SystemViz(container, options);
 }
 
-export { defaultColorizeNode };

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Emitter } from '../util/emitter.js';
 import { Polyline, clamp, createRandom } from '../util/math.js';
-import { mix } from '../util/color.js';
 
 /**
  * A traversal: one message, call or operation travelling along an edge.
@@ -203,7 +202,7 @@ export class TrafficEngine {
     const list = Array.isArray(events) ? events : [events];
     for (const ev of list) {
       if (!ev || typeof ev !== 'object') continue;
-      if ('type' in ev && typeof ev.type === 'string' && !('from' in ev)) {
+      if (isStructural(ev)) {
         this._queue.push(ev);
         continue;
       }
@@ -320,7 +319,7 @@ export class TrafficEngine {
   }
 
   _wallClock() {
-    return typeof performance !== 'undefined' && this.now ? Date.now() : Date.now();
+    return Date.now();
   }
 
   // ------------------------------------------------------------------ tick
@@ -358,7 +357,7 @@ export class TrafficEngine {
     const queue = this._queue;
     this._queue = [];
     for (const ev of queue) {
-      if ('type' in ev && typeof ev.type === 'string' && !('from' in ev)) {
+      if (isStructural(ev)) {
         if (ev.type === 'primitive.op') this._events.emit('op', { node: ev.id, op: ev.op, args: ev.args ?? [] });
         else this._events.emit('structural', ev);
         continue;
@@ -400,18 +399,8 @@ export class TrafficEngine {
 
     // decay
     const decay = Math.exp((-this.options.heatDecay * dt) / 1000);
-    for (const s of this.nodeStats.values()) {
-      s.heat *= decay;
-      s.errorHeat *= decay;
-      s.rate = s.heat * this.options.heatDecay;
-      s.errorRatio = s.heat > 1e-6 ? clamp(s.errorHeat / s.heat, 0, 1) : 0;
-    }
-    for (const s of this.edgeStats.values()) {
-      s.heat *= decay;
-      s.errorHeat *= decay;
-      s.rate = s.heat * this.options.heatDecay;
-      s.errorRatio = s.heat > 1e-6 ? clamp(s.errorHeat / s.heat, 0, 1) : 0;
-    }
+    for (const s of this.nodeStats.values()) decayStats(s, decay, this.options.heatDecay);
+    for (const s of this.edgeStats.values()) decayStats(s, decay, this.options.heatDecay);
 
     const state = this.state(dt);
     this._events.emit('frame', state);
@@ -496,7 +485,7 @@ export class TrafficEngine {
     if (!edge && this.options.autoEdges && graph.has(ev.from) && graph.has(ev.to)) {
       this._events.emit('structural', { type: 'edge.add', edge: { from: ev.from, to: ev.to, kind: ev.kind } });
     }
-    const isError = ev.status === 'error' || ev.kind === 'error';
+    const isError = isErrorEvent(ev);
     // source statistics
     const fromId = graph.visibleId(ev.from);
     const toId = graph.visibleId(ev.to);
@@ -514,19 +503,13 @@ export class TrafficEngine {
       es.lastTs = ev.ts ?? this.now;
     }
     const kindDef = this.registry.getEdgeKind(ev.kind);
-    if (kindDef.op && kindDef.opAt === 'spawn') {
-      const target = kindDef.opTarget === 'from' ? ev.from : ev.to;
-      this._events.emit('op', { node: target, op: kindDef.op, args: ev.payload !== undefined ? [ev.payload] : [], event: ev });
-    }
+    this._kindOp(kindDef, ev, 'spawn');
     const visible = edge ? this._polylines.has(edge.id) : false;
     if (!edge || !visible) {
       if (!edge) this._events.emit('unroutable', ev);
       // still heat the target so hidden/collapsed traffic shows up
       this._heat(toId, isError);
-      if (kindDef.op && kindDef.opAt === 'arrive') {
-        const target = kindDef.opTarget === 'from' ? ev.from : ev.to;
-        this._events.emit('op', { node: target, op: kindDef.op, args: ev.payload !== undefined ? [ev.payload] : [], event: ev });
-      }
+      this._kindOp(kindDef, ev, 'arrive');
       return;
     }
     if (this.mode === 'event') {
@@ -534,10 +517,7 @@ export class TrafficEngine {
     } else {
       // rate mode: particles are spawned from measured rate; apply heat immediately
       this._heat(toId, isError);
-      if (kindDef.op && kindDef.opAt === 'arrive') {
-        const target = kindDef.opTarget === 'from' ? ev.from : ev.to;
-        this._events.emit('op', { node: target, op: kindDef.op, args: ev.payload !== undefined ? [ev.payload] : [], event: ev });
-      }
+      this._kindOp(kindDef, ev, 'arrive');
     }
   }
 
@@ -550,7 +530,7 @@ export class TrafficEngine {
     if (this.particles.length >= this.options.maxParticles) return null;
     const sceneEdge = this.scene?.edgeById.get(edgeId);
     const style = sceneEdge?.style;
-    const isError = ev.status === 'error' || ev.kind === 'error';
+    const isError = isErrorEvent(ev);
     const duration = /** @type {Traversal} */ (ev).duration;
     const travel = (duration != null ? clamp(duration, this.options.minTravel, this.options.maxTravel) : this.options.defaultTravel) / (style?.speed ?? 1);
     const baseColor = /** @type {Traversal} */ (ev).color ?? (isError ? this.theme.heat.error : style?.particleColor ?? this.theme.particle.color);
@@ -587,7 +567,7 @@ export class TrafficEngine {
     const sceneEdge = this.scene?.edgeById.get(p.edge);
     const toId = p.reverse ? sceneEdge?.from : sceneEdge?.to;
     const fromId = p.reverse ? sceneEdge?.to : sceneEdge?.from;
-    const isError = p.status === 'error' || p.kind === 'error';
+    const isError = isErrorEvent(p);
     if (fromId) {
       const fs = this._nodeStats(fromId);
       fs.inflight = Math.max(0, fs.inflight - 1);
@@ -596,12 +576,21 @@ export class TrafficEngine {
     const ev = p.event;
     if (ev) {
       const kindDef = this.registry.getEdgeKind(ev.kind ?? 'call');
-      if (kindDef.op && kindDef.opAt === 'arrive') {
-        const target = kindDef.opTarget === 'from' ? ev.from : ev.to;
-        this._events.emit('op', { node: target, op: kindDef.op, args: ev.payload !== undefined ? [ev.payload] : [], event: ev });
-      }
+      this._kindOp(kindDef, ev, 'arrive');
     }
     this._events.emit('arrive', p);
+  }
+
+  /**
+   * Fire the primitive op bound to an edge kind (e.g. publish -> enqueue) at its moment.
+   * @param {import('../registry.js').EdgeKindDefinition} kindDef
+   * @param {Traversal} ev
+   * @param {'spawn' | 'arrive'} at
+   */
+  _kindOp(kindDef, ev, at) {
+    if (!kindDef.op || kindDef.opAt !== at) return;
+    const target = kindDef.opTarget === 'from' ? ev.from : ev.to;
+    this._events.emit('op', { node: target, op: kindDef.op, args: ev.payload !== undefined ? [ev.payload] : [], event: ev });
   }
 
   /** @param {string} id @param {boolean} isError */
@@ -618,18 +607,30 @@ export class TrafficEngine {
 }
 
 /**
- * Default node colorization: base color warms up with request rate and turns
- * towards the error color with the error ratio.
- * @param {import('../layout/scene.js').PositionedNode} node
- * @param {NodeStats | undefined} stats
- * @param {import('../theme.js').Theme} theme
- * @returns {string}
+ * A structural event (`{ type, ... }`) rather than a traversal.
+ * @param {TrafficEvent} ev
+ * @returns {ev is import('../model/graph.js').StructuralEvent}
  */
-export function defaultColorizeNode(node, stats, theme) {
-  const base = node.style.color;
-  if (!stats) return base;
-  const hot = clamp(stats.heat / theme.heat.scale, 0, 1);
-  let c = hot > 0.001 ? mix(base, theme.heat.hot, hot * 0.85) : base;
-  if (stats.errorRatio > 0.001) c = mix(c, theme.heat.error, clamp(stats.errorRatio, 0, 1) * 0.9);
-  return c;
+function isStructural(ev) {
+  return 'type' in ev && typeof ev.type === 'string' && !('from' in ev);
 }
+
+/** @param {{ status?: string, kind?: string }} ev */
+function isErrorEvent(ev) {
+  return ev.status === 'error' || ev.kind === 'error';
+}
+
+/**
+ * Exponential heat decay; the rate estimate follows the heat.
+ * @param {{ heat: number, errorHeat: number, rate: number, errorRatio: number }} s
+ * @param {number} decay
+ * @param {number} heatDecay
+ */
+function decayStats(s, decay, heatDecay) {
+  s.heat *= decay;
+  s.errorHeat *= decay;
+  s.rate = s.heat * heatDecay;
+  s.errorRatio = s.heat > 1e-6 ? clamp(s.errorHeat / s.heat, 0, 1) : 0;
+}
+
+export { defaultColorizeNode } from '../theme.js';

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { makeTransform } from './layered.js';
+import { makeTransform } from './transform.js';
 
 /**
  * Tidy tree layout (Buchheim, Jünger & Leipert's linear-time version of

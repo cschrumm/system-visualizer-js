@@ -15,7 +15,7 @@ import {
   PerspectiveCamera,
   WebGLRenderer,
 } from 'three';
-import { defaultColorizeNode } from '../traffic/engine.js';
+import { defaultColorizeNode } from '../theme.js';
 import { easeInOutCubic, clamp } from '../util/math.js';
 import { resolveAdvanced } from '../model/advanced.js';
 import * as adv from './advanced.js';

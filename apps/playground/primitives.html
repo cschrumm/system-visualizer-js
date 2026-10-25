@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>systemviz primitives</title>
+    <style>
+      :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+      body { margin: 0; display: grid; grid-template-columns: 320px 1fr; grid-template-rows: 100vh; }
+      aside { padding: 12px; overflow: auto; border-right: 1px solid #cbd5e1; display: flex; flex-direction: column; gap: 10px; background: #f1f5f9; color: #0f172a; }
+      main { position: relative; min-width: 0; }
+      #viz { position: absolute; inset: 0; }
+      .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      button, select { font: inherit; padding: 4px 8px; }
+      h1 { font-size: 16px; margin: 0; }
+      p { font-size: 13px; margin: 0; line-height: 1.4; }
+      #status { font: 12px/1.5 ui-monospace, monospace; white-space: pre; color: #334155; }
+      a { color: #2563eb; }
+    </style>
+  </head>
+  <body>
+    <aside>
+      <h1>Queues, stacks and trees</h1>
+      <p>
+        Front row: the items lie flat. Back row: <code>orthogonal</code> is on, so the items stand upright on a
+        fixed base: a queue dequeues from the bottom and the slots above move down, a stack pops from the top,
+        and a tree grows upward and branches. The camera switch shows the top view, where every row draws flat.
+      </p>
+      <p>
+        Tall columns shrink their items down to <em>min scale</em>. Past that point the layer above moves up to
+        make room, and it moves back down as the items go.
+      </p>
+      <div class="row">
+        <button id="play">Pause</button>
+        <button id="grow">+ grow</button>
+        <button id="shrink">− shrink</button>
+        <button id="fit">Fit</button>
+      </div>
+      <div class="row">
+        <label>Camera <select id="camera"><option value="perspective">perspective</option><option value="orthographic">top view</option></select></label>
+      </div>
+      <div class="row">
+        <label>Min scale <select id="minScale"><option value="0.4">0.4</option><option value="0.6" selected>0.6</option><option value="1">1 (never shrink)</option></select></label>
+      </div>
+      <div id="status"></div>
+      <p><a href="/">← playground</a></p>
+    </aside>
+    <main><div id="viz"></div></main>
+    <script type="module" src="/primitives.js"></script>
+  </body>
+</html>

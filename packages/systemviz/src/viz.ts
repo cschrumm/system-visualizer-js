@@ -3,12 +3,12 @@ import { Emitter } from './util/emitter.js';
 import { SystemGraph } from './model/graph.js';
 import { createRegistry } from './registry.js';
 import { resolveTheme } from './theme.js';
-import { runLayout, installBuiltinLayouts, computeNodeSize } from './layout/index.js';
+import { runLayout, installBuiltinLayouts, computeNodeSize, layerElevations } from './layout/index.js';
 import { installBuiltinPrimitives, applyPrimitiveOp } from './primitives/index.js';
 import { TrafficEngine } from './traffic/engine.js';
 import { createSource, installBuiltinSources } from './adapters/index.js';
 import { svgRenderer, renderToString } from './svg/index.js';
-import { isStackOrQueueKind } from './layout/micro/kinds.js';
+import { canStandUpright } from './layout/micro/kinds.js';
 
 import type { PositionedScene, PositionedNode } from './layout/scene.js';
 import type { LayoutOptions } from './layout/types.js';
@@ -284,8 +284,9 @@ export class SystemViz extends Emitter<VizEvents> {
 
   /**
    * Cheap path for item changes (push/pop/enqueue): recompute micro layouts in
-   * place. A queue or stack without `capacity` grows with its items, so when
-   * one changes size it needs a real relayout instead.
+   * place. A queue or stack without `capacity`, or a tree, grows with its
+   * items, so when one changes size it needs a real relayout instead; so does
+   * an `orthogonal` node whose new height moves a layer up or down.
    */
   _refreshItems(): void {
     if (!this.scene) return;
@@ -295,17 +296,32 @@ export class SystemViz extends Emitter<VizEvents> {
       if (!model || n.isGroup) continue;
       const kind = this.registry.getKind(model.kind);
       if (!kind.layout) continue;
-      const size = computeNodeSize(model, this.registry, this.scene.options);
-      if (isStackOrQueueKind(kind) && this.autoLayout && (size.width !== n.width || size.height !== n.height)) {
+      const size = computeNodeSize(model, this.registry, this.scene.options, n.orthogonal);
+      if (canStandUpright(kind) && this.autoLayout && (size.width !== n.width || size.height !== n.height || (n.orthogonal && this._layersMoveFor(n, size.rise)))) {
         this._scheduleLayout();
         return;
       }
       n.items = size.items;
       n.meta = size.meta;
+      if (n.orthogonal) n.rise = size.rise;
       n.data = model;
       changed = true;
     }
     if (changed) this.renderer?.setScene(this.scene, { animate: true });
+  }
+
+  /** Whether giving the upright items of `n` the height `rise` would move any layer. */
+  _layersMoveFor(n: PositionedNode, rise: number): boolean {
+    const scene = this.scene as PositionedScene;
+    if (rise === (n.rise ?? 0)) return false;
+    const tops = new Map<string, number>();
+    for (const m of scene.nodes) {
+      if (!m.orthogonal) continue;
+      tops.set(m.layer, Math.max(tops.get(m.layer) ?? 0, m.depth + (m === n ? rise : m.rise ?? 0)));
+    }
+    const nominal = scene.layers.map((l) => ({ id: l.id, z: l.z - (l.shift ?? 0) })).sort((a, b) => a.z - b.z);
+    const next = layerElevations(nominal, tops, scene.options.layerGap);
+    return scene.layers.some((l) => Math.abs((next.get(l.id)?.z ?? l.z) - l.z) > 1e-6);
   }
 
   // --------------------------------------------------------------- traffic

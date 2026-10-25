@@ -1,8 +1,8 @@
 # The systemviz DSL in detail
 
 This is the full reference for the systemviz DSL, with the advanced features
-covered in depth: lights, materials, shadows, orthogonal queues and
-stacks, pick navigation and validation. It also covers the JSON Schema that is
+covered in depth: lights, materials, shadows, orthogonal queues,
+stacks and trees, pick navigation and validation. It also covers the JSON Schema that is
 published for the model. [USAGE.md](USAGE.md) is the general guide to the
 library; this document goes deeper on the language.
 
@@ -18,7 +18,7 @@ Contents
    4. [Settings, values and enums](#44-settings-values-and-enums)
    5. [Shadows](#45-shadows)
    6. [What is not supported](#46-what-is-not-supported)
-5. [Orthogonal queues and stacks](#5-orthogonal-queues-and-stacks)
+5. [Orthogonal queues, stacks and trees](#5-orthogonal-queues-stacks-and-trees)
 6. [Pick navigation](#6-pick-navigation)
 7. [Validation](#7-validation)
 8. [The JSON Schema](#8-the-json-schema)
@@ -88,7 +88,7 @@ Style selectors, from least to most specific: `<kind>` / `node.<kind>`,
 `<edge kind>` / `edge.<kind>`, `group` / `group.box`, and `#<id>`. The style
 properties that the advanced features use are `material` (nodes and edges),
 `width` (edges, which is also the tube radius of an edge with a material) and
-`orthogonal` (queues and stacks).
+`orthogonal` (queues, stacks and trees).
 
 ---
 
@@ -307,29 +307,64 @@ to the scene after every layout.
 
 ---
 
-## 5. Orthogonal queues and stacks
+## 5. Orthogonal queues, stacks and trees
 
-By default a queue's slots and a stack's frames lie on the node's top face,
-flat on the layer plane. With **`orthogonal`**, those item boxes stand **at a
-right angle to the base box, on top of it**. The base box itself does not
-change: it still lies on its layer plane, and edges still end at it.
+By default a queue's slots, a stack's frames and a tree's nodes lie on the
+node's top face, flat on the layer plane. With **`orthogonal`**, those item
+boxes stand **at a right angle to the base box, on top of it**. The base box
+stays flush on its layer plane, and edges still end at it.
 
-- A stack's frames are stacked upward from the base's top face: the bottom
-  frame rests on the base and the top of the stack is highest, so pushing
-  makes the tower taller.
-- A queue's slots stand up on the base as a row of upright boxes, with the head
-  of the queue on the exit side.
-- The label stays on the base.
+- **Stack:** the frames form a column. The bottom frame rests on the base and
+  the top of the stack is highest, so `push` adds a frame on top and `pop`
+  takes the top frame off.
+- **Queue:** the slots form a column with the head of the queue at the bottom.
+  `dequeue` takes the bottom item and the items above move down. `enqueue`
+  adds on top, below the ghost slots that show the free `capacity`.
+- **Tree:** the tree grows upward. The roots rest on the base, and each level
+  of children branches out above its parent, joined by elbow links.
+- **Base:** an upright node keeps a fixed base under its column instead of
+  the flat footprint, so it grows upward only and pushes do not move other
+  nodes. A tree's base still widens as the tree branches out.
+- **Motion:** items glide to their new places when the scene changes. New
+  items grow in, and popped or dequeued items shrink away.
+- **Label:** the label sits on the front edge of the base.
 
-This only applies to the **3D perspective camera** of the three.js renderer.
-The top (orthographic) view and the SVG renderer draw the items flat, because
-seen from above upright boxes would only show their edges. Switching the
-camera (`viz.renderer.setCamera('perspective')`) redraws the items to match.
-The layout is the same either way, so switching never moves other nodes.
+### Height: shrinking items and raising layers
 
-`capacity` is optional on both kinds. With it, the stack has that many frame
-slots and the queue shows its free room as ghost slots (and `enqueue` past it
-overflows to the `deadLetter` node). Without it, the queue is unbounded and
+A column must not reach into the layer above it. Two settings control this:
+
+- **`uprightHeight`** is the height the items may reach before they shrink.
+  The default is the layout's `uprightHeight`, else 0.7 × `layerGap` (112 for
+  the default gap of 160). A stack or queue with a `capacity` is sized for
+  that capacity, so its items keep one size as it fills. Without a capacity
+  the items shrink as more arrive.
+- **`uprightMinScale`** (0 to 1, default 0.4) is the smallest scale the items
+  shrink to. Past that floor the column grows taller. The layout then raises
+  every layer above it, keeping a clearance of max(16, 0.1 × `layerGap`), and
+  lowers them again as the column shrinks. Layers sharing an elevation stay on
+  one plane.
+
+Set both on a node, or as defaults in `layout`. Each layer reports how far it
+was raised as `shift`, and each upright node reports its column height as
+`rise` and the item scale as `meta.scale`.
+
+```sv
+layout layerGap=160 upright-height=120
+stack frames orthogonal upright-min-scale=0.6 @services
+tree config orthogonal items=[app/db, app/cache, features/beta] @services
+```
+
+### Cameras and renderers
+
+Upright items only appear in the **3D perspective camera** of the three.js
+renderer. The top (orthographic) view and the SVG renderer draw the items
+flat, shrunk to fit the upright node's base. Switching the camera
+(`viz.renderer.setCamera('perspective')`) redraws the items to match. The
+layout is the same either way, so switching never moves other nodes.
+
+`capacity` is optional on queues and stacks. With it, the stack has that many
+frame slots, and the queue shows its free room as ghost slots (`enqueue` past
+it overflows to the `deadLetter` node). Without it, the queue is unbounded and
 both kinds simply draw their items, up to 12, growing as items arrive.
 
 | Where | DSL | JSON |
@@ -338,11 +373,18 @@ both kinds simply draw their items, up to 12, growing as items arrive.
 | every queue | `style queue orthogonal` | `"styles": { "queue": { "orthogonal": true } }` |
 | one node via style | `style #orders orthogonal` | `"styles": { "#orders": { "orthogonal": true } }` |
 | switch one off | `queue q orthogonal=false` | `{ "id": "q", "orthogonal": false }` |
+| item height limit | `stack s orthogonal upright-height=150` | `{ "id": "s", "uprightHeight": 150 }` |
+| smallest item scale | `queue q orthogonal upright-min-scale=0.5` | `{ "id": "q", "uprightMinScale": 0.5 }` |
 
 The node's own `orthogonal` wins over styles. The flag works on `queue`,
-`stack` and any custom kind registered with the queue or stack micro layout.
+`stack`, `tree` and any custom kind registered with their micro layouts.
 Other kinds ignore it. On a node, a value that is not a boolean is a
-validation error.
+validation error, and so are an `uprightHeight` below 0 and an
+`uprightMinScale` outside 0 to 1.
+
+The playground's **Queues, stacks and trees** page (`pnpm dev`, then
+`/primitives.html`) shows all three growing and shrinking, flat and upright
+side by side.
 
 ## 6. Pick navigation
 
@@ -426,7 +468,8 @@ The schema's coverage of the advanced features:
   `type` is checked as a directional light (the `sun`).
 - `$defs/color` describes the accepted color forms.
 - `advanced.shadow` lists the shadow settings.
-- `nodes[].orthogonal` is a boolean.
+- `nodes[].orthogonal` is a boolean; `uprightHeight` is a non-negative
+  number and `uprightMinScale` a number from 0 to 1.
 
 What the schema cannot check (references between elements, duplicate ids, the
 anchor named by `at`) is done by `validateModel()`, so use that, or
@@ -598,7 +641,8 @@ style stack material=cel
 
 Once it is loaded, try `viz.op('frames', 'push', 'retry')` and
 `viz.op('orders', 'dequeue')` in the console. The stack's tower grows upward
-from its base box and the queue drains from the head.
+from its base box, and the queue drains from the bottom while the items above
+move down.
 
 ### Example 4: debug and stylized looks
 

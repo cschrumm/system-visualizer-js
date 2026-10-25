@@ -80,6 +80,7 @@ describe('FastAPI example scene', () => {
     viz.traffic.emit({ type: 'primitive.op', id: 'config', op: 'insert', args: [{ id: 'features/dark-mode', label: 'dark-mode' }, 'features'] });
     c.advance(16);
     expect(viz.graph.getNode('config').items).toContain('features/dark-mode');
+    await viz.ready(); // the tree grew, so it relayouts
     expect(viz.scene.nodeById.get('config').items.some((i) => i.id === 'features/dark-mode')).toBe(true);
   });
   it('renders to SVG with every visible node', async () => {

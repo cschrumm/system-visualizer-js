@@ -8,7 +8,7 @@ describe('primitive micro layouts', () => {
   it('stack hides frames beyond capacity and reports the top', () => {
     const r = stackMicroLayout({ id: 's', kind: 'stack', items: ['a', 'b', 'c', 'd'], capacity: 2 }, ctx);
     expect(r.items.map((i) => i.label)).toEqual(['c', 'd']);
-    expect(r.meta).toEqual({ hidden: 2, top: 'd' });
+    expect(r.meta).toEqual({ hidden: 2, top: 'd', scale: 1 });
     expect(r.items[0].y).toBeGreaterThan(r.items[1].y); // bottom-up
   });
   it('queue caps slots at 12 and reports fill and overflow', () => {

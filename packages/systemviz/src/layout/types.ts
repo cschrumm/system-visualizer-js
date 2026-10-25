@@ -70,6 +70,10 @@ export interface LayoutOptions {
   iterations?: number;
   /** layered: pull nodes towards their successors */
   compact?: boolean;
+  /** default for nodes' `uprightHeight`: how tall `orthogonal` items may stand before they shrink (default 0.7 × layerGap) */
+  uprightHeight?: number;
+  /** default for nodes' `uprightMinScale`: the smallest item scale, 0–1 (default 0.4) */
+  uprightMinScale?: number;
   /** passed through to adapters untouched */
   engineOptions?: Record<string, any>;
 }
@@ -143,5 +147,14 @@ export interface PostProcessor {
  */
 export type MicroLayout = (
   node: NodeModel,
-  ctx: { kind: KindDefinition, options: LayoutOptions, registry: Registry },
-) => { width: number, height: number, depth?: number, items?: PositionedItem[], meta?: Record<string, any> };
+  /** `orthogonal`: the node's items stand upright, so it only needs a base under the column */
+  ctx: { kind: KindDefinition, options: LayoutOptions, registry: Registry, orthogonal?: boolean },
+) => {
+  width: number,
+  height: number,
+  depth?: number,
+  items?: PositionedItem[],
+  meta?: Record<string, any>,
+  /** height of the items' upright placements above the base box (see {@link PositionedItem.upright}) */
+  rise?: number,
+};

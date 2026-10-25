@@ -91,7 +91,18 @@
           },
           "orthogonal": {
             "type": "boolean",
-            "description": "queues and stacks: stand upright on the layer plane in the 3D perspective view"
+            "description": "queues, stacks and trees: stand the items upright on the base box in the 3D perspective view"
+          },
+          "uprightHeight": {
+            "type": "number",
+            "minimum": 0,
+            "description": "orthogonal items: the height they may reach before they shrink (default: layout uprightHeight, else 0.7 × layerGap)"
+          },
+          "uprightMinScale": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "orthogonal items: the smallest scale they shrink to (default 0.4); past it the layers above move up"
           },
           "material": {
             "type": "string",
@@ -3782,6 +3793,17 @@
         "scale": {
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "uprightHeight": {
+          "type": "number",
+          "minimum": 0,
+          "description": "default for nodes' uprightHeight"
+        },
+        "uprightMinScale": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "default for nodes' uprightMinScale"
         }
       },
       "additionalProperties": true

@@ -90,7 +90,7 @@ describe('three renderer (headless)', () => {
   });
 });
 
-describe('orthogonal queues and stacks', () => {
+describe('orthogonal queues, stacks and trees', () => {
   const model = () => ({
     nodes: [
       { id: 'api', kind: 'service' },
@@ -138,12 +138,59 @@ describe('orthogonal queues and stacks', () => {
     expect(frames.every((p) => Math.abs(p.z - base.z) < 1e-6)).toBe(true);
     // the lowest frame rests on the base (frame height 18)
     expect(frames[0].y).toBeCloseTo(base.y + s.depth + 9 + 0.5, 0);
-    // queue slots share one elevation above the base
+    // queue slots form a column over the node center: the head at the bottom, the free capacity as ghosts above
     const q = r.scene.nodeById.get('q');
+    const qBase = r._pos(q.x, q.y, q.z);
     const slots = itemPositions(r, 'q');
-    expect(new Set(slots.map((p) => p.y.toFixed(3))).size).toBe(1);
-    expect(slots[0].y).toBeGreaterThan(r._pos(q.x, q.y, q.z).y + q.depth);
+    expect(slots).toHaveLength(4);
+    for (let i = 1; i < slots.length; i++) expect(slots[i].y).toBeGreaterThan(slots[i - 1].y);
+    expect(slots[0].y).toBeCloseTo(qBase.y + q.depth + 7 + 0.5, 0); // slot height 14
+    expect(slots.every((p) => Math.abs(p.x - qBase.x) < 1e-6 && Math.abs(p.z - qBase.z) < 1e-6)).toBe(true);
     expect(r.disposables.some((o) => o.userData.type === 'footprint')).toBe(false);
+  });
+  it('grows a tree upward from the base, branching above each parent', async () => {
+    const { r } = await setup({ camera: 'perspective' }, { nodes: [{ id: 't', kind: 'tree', items: ['root/a/x', 'root/b'], orthogonal: true }], edges: [] });
+    const t = r.scene.nodeById.get('t');
+    expect(t.orthogonal).toBe(true);
+    const at = Object.fromEntries(t.items.map((it, i) => [it.id, itemPositions(r, 't')[i]]));
+    const top = r._pos(t.x, t.y, t.z).y + t.depth;
+    expect(at.root.y).toBeCloseTo(top + 10 + 0.5, 0); // the root rests on the base (node height 20)
+    expect(at['root/a'].y).toBeGreaterThan(at.root.y);
+    expect(at['root/a'].y).toBeCloseTo(at['root/b'].y, 5);
+    expect(at['root/a/x'].y).toBeGreaterThan(at['root/a'].y);
+    expect(at['root/a'].x).not.toBeCloseTo(at['root/b'].x, 0);
+    // branches: vertical and horizontal segments in the plane through the node center
+    const links = r.disposables.find((o) => o.userData.type === 'tree-links');
+    const pos = links.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i += 2) {
+      expect(pos.getZ(i)).toBeCloseTo(r._pos(t.x, t.y, t.z).z, 5);
+      expect(pos.getX(i) === pos.getX(i + 1) || pos.getY(i) === pos.getY(i + 1)).toBe(true);
+    }
+    expect(Math.max(...Array.from({ length: pos.count }, (_, i) => pos.getY(i)))).toBeLessThanOrEqual(top + t.rise + 1);
+  });
+  it('moves the remaining items when one leaves: dequeue from the bottom, pop from the top', async () => {
+    const { viz, r, c } = await setup({ camera: 'perspective', transition: 400 }, model());
+    const before = itemPositions(r, 'q');
+    viz.op('q', 'dequeue');
+    c.advance(16);
+    // at the start of the transition 'b' is still where it was, one slot up
+    const entries = () => r.itemMeshes.flatMap((m) => m.keys.map((k, i) => ({ k, m: m.mesh, i, leaving: m.leaving })));
+    const posOf = (key) => {
+      const e = entries().find((x) => x.k === key && !x.leaving);
+      const m = new Matrix4();
+      e.m.getMatrixAt(e.i, m);
+      return new Vector3().setFromMatrixPosition(m);
+    };
+    expect(posOf('q\u0000b').y).toBeGreaterThan(before[0].y + 1);
+    expect(entries().some((x) => x.k === 'q\u0000a' && x.leaving)).toBe(true);
+    c.advance(500);
+    // then it has moved down into the head slot
+    expect(posOf('q\u0000b').y).toBeCloseTo(before[0].y, 3);
+    const stackTop = itemPositions(r, 's').at(-1).y;
+    viz.op('s', 'pop');
+    c.advance(600);
+    expect(viz.graph.getNode('s').items).toEqual(['f1', 'f2']);
+    expect(Math.max(...itemPositions(r, 's').map((p) => p.y))).toBeLessThan(stackTop);
   });
   it('lies flat in the top view and follows camera switches', async () => {
     const { r } = await setup({ camera: 'orthographic' }, model());

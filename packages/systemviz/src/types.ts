@@ -25,6 +25,7 @@ export type {
   PositionedEdge,
   PositionedLayer,
   PositionedItem,
+  UprightPlacement,
   Bounds,
 } from './layout/scene.js';
 export type { Model, NodeModel, EdgeModel, GroupModel, LayerModel, PortModel, LayoutOptionsModel } from './model/normalize.js';

@@ -26,6 +26,26 @@ export interface PositionedItem {
   ghost?: boolean;
   color?: string;
   data?: any;
+  /** where the item stands when its node is `orthogonal` (see {@link UprightPlacement}) */
+  upright?: UprightPlacement;
+}
+
+/**
+ * Placement of an item standing at a right angle to its node's base box, used
+ * by an `orthogonal` node in the 3D perspective view. The item lies in the
+ * vertical plane through the node center.
+ */
+export interface UprightPlacement {
+  /** offset from the node center along x */
+  x: number;
+  /** height of the item's bottom face above the base box's top face */
+  rise: number;
+  /** size along x */
+  width: number;
+  /** vertical size */
+  height: number;
+  /** size along y (towards the viewer) */
+  depth: number;
 }
 
 export interface ResolvedNodeStyle {
@@ -56,8 +76,10 @@ export interface PositionedNode {
   /** true when this node stands for a collapsed group */
   isGroup?: boolean;
   longRunning?: boolean;
-  /** a queue or stack that stands upright on its layer plane in the 3D perspective view */
+  /** a queue, stack or tree whose items stand upright on its base box in the 3D perspective view */
   orthogonal?: boolean;
+  /** height of the upright items above the base box's top face (0 unless `orthogonal`) */
+  rise?: number;
   capacity?: number;
   items?: PositionedItem[];
   meta?: Record<string, any>;
@@ -123,6 +145,8 @@ export interface PositionedLayer {
   z: number;
   /** index in z order */
   order: number;
+  /** how far the layer was raised above its nominal elevation to clear the upright items below it */
+  shift?: number;
   /** center of the plane */
   x: number;
   y: number;
@@ -187,7 +211,11 @@ export function indexScene(scene: PositionedScene): PositionedScene {
     b.minZ = Math.min(b.minZ, z - d / 2);
     b.maxZ = Math.max(b.maxZ, z + d / 2);
   };
-  for (const n of scene.nodes) add(n.x, n.y, n.z, n.width, n.height, n.depth);
+  for (const n of scene.nodes) {
+    add(n.x, n.y, n.z, n.width, n.height, n.depth);
+    // upright items stand above the base box
+    if (n.orthogonal && n.rise) add(n.x, n.y, n.z + (n.depth + n.rise) / 2, 0, 0, n.depth + n.rise);
+  }
   for (const g of scene.groups) add(g.x, g.y, g.z, g.width, g.height, g.depth);
   for (const l of scene.layers) add(l.x, l.y, l.z, l.width, l.height, 0);
   for (const e of scene.edges) for (const p of e.points) add(p.x, p.y, p.z);

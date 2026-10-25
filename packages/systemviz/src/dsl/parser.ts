@@ -220,8 +220,8 @@ class Parser {
   }
 
   /**
-   * `advanced { lights { ... } materials { ... } shadow ... }`, stored sparse in `model.advanced`;
-   * `resolveAdvanced()` adds the defaults.
+   * `advanced { lights { ... } materials { ... } shadow ... flags ... }`, stored sparse in
+   * `model.advanced`; `resolveAdvanced()` adds the defaults.
    */
   parseAdvanced(): void {
     this.next();
@@ -240,7 +240,14 @@ class Parser {
         adv.shadow = { ...(adv.shadow ?? {}), enabled: true, ...attrs };
         return;
       }
-      this.fail(t, `Expected "lights", "materials" or "shadow" inside advanced, got "${t.value}"`);
+      // `flags picking=false`: viewer switches (a bare name turns it on)
+      if (t.type === 'id' && t.value === 'flags') {
+        const { attrs } = this.parseAttrs();
+        this.endStatement();
+        adv.flags = { ...(adv.flags ?? {}), ...attrs };
+        return;
+      }
+      this.fail(t, `Expected "lights", "materials", "shadow" or "flags" inside advanced, got "${t.value}"`);
     });
   }
 

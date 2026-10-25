@@ -100,10 +100,16 @@ export interface Model {
   groups: GroupModel[];
   styles: Record<string, Record<string, any>>;
   layout: LayoutOptionsModel;
-  /** viewer options (`view picking` in the DSL) */
+  /** viewer options; `view.picking` is the older spelling of `advanced.flags.picking` */
   view?: { picking?: boolean } & Record<string, any>;
   /** lights, materials and shadow, see `resolveAdvanced` */
-  advanced?: { lights?: Record<string, any>[]; materials?: Record<string, any>[]; shadow?: Record<string, any> };
+  advanced?: {
+    lights?: Record<string, any>[];
+    materials?: Record<string, any>[];
+    shadow?: Record<string, any>;
+    /** viewer switches; `picking` (default true): click flies the camera to a node, Escape goes back */
+    flags?: { picking?: boolean };
+  };
   [key: string]: any;
 }
 

@@ -392,7 +392,7 @@ export class SystemViz extends Emitter<VizEvents> {
 
   /**
    * Point the camera at a node and push it onto the pick list (renderers with a
-   * camera only; with `view picking` a click does this).
+   * camera only; while picking is on, the default, a click does this).
    * @returns the pick list
    */
   focus(id: string): string[] {
@@ -403,7 +403,7 @@ export class SystemViz extends Emitter<VizEvents> {
 
   /**
    * Pop the pick list and return to the previous pick, or to the overview when
-   * it is empty (Escape does this with `view picking`). `all` clears the list.
+   * it is empty (Escape does this while picking is on). `all` clears the list.
    * @returns the pick list
    */
   unfocus(opts: { all?: boolean } = {}): string[] {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Vector2, Raycaster } from 'three';
+import type { Object3D } from 'three';
 import type { ThreeRendererInstance as R } from './index.js';
 
 /**
@@ -18,19 +19,36 @@ export function forgetPicked(r: R) {
   if (lastPicked === r) lastPicked = null;
 }
 
+const ray = new Raycaster();
+const ndc = new Vector2();
+
+/**
+ * The node under a point of the canvas, in normalized device coordinates (-1
+ * to 1, y up): the nearest node box, or the node owning the nearest item box
+ * (an upright stack frame or queue slot counts as its node).
+ */
+export function pickAt(r: R, x: number, y: number): string | null {
+  ndc.set(x, y);
+  r.camera.updateMatrixWorld();
+  ray.setFromCamera(ndc, r.camera);
+  const owners = new Map<Object3D, (i: number) => string | undefined>();
+  for (const { mesh, ids } of r.nodeMeshes) owners.set(mesh, (i) => ids[i]);
+  for (const { mesh, leaving } of r.itemMeshes) {
+    if (leaving || !mesh.visible) continue;
+    const entries = mesh.userData.entries as { n: { id: string } }[];
+    owners.set(mesh, (i) => entries[i]?.n.id);
+  }
+  for (const hit of ray.intersectObjects([...owners.keys()], false)) {
+    const id = hit.instanceId != null ? owners.get(hit.object)?.(hit.instanceId) : undefined;
+    if (id) return id;
+  }
+  return null;
+}
+
 export function setupPicking(r: R, el: HTMLCanvasElement) {
-  const ray = new Raycaster();
-  const ndc = new Vector2();
   const pick = (e: MouseEvent) => {
     const rect = el.getBoundingClientRect();
-    ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
-    ray.setFromCamera(ndc, r.camera);
-    const meshes = r.nodeMeshes.map((m) => m.mesh);
-    const hits = ray.intersectObjects(meshes, false);
-    if (!hits.length) return null;
-    const hit = hits[0];
-    const entry = r.nodeMeshes.find((m) => m.mesh === hit.object);
-    return entry && hit.instanceId != null ? entry.ids[hit.instanceId] : null;
+    return pickAt(r, ((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
   };
   let last = 0;
   el.addEventListener('pointermove', (e) => {

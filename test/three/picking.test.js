@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest';
-import { createSystemViz, validateModel } from 'systemviz';
+import { createSystemViz, validateModel, resolveAdvanced, schema } from 'systemviz';
 import { threeRenderer } from 'systemviz/three';
 import { parse, stringify } from 'systemviz/dsl';
 import { demoModel, clock } from '../helpers/fixtures.js';
@@ -16,6 +16,16 @@ async function setup(model, options = {}) {
 }
 
 const withPicking = (picking = true) => ({ ...demoModel(), view: { picking } });
+const withFlags = (flags) => ({ ...demoModel(), advanced: { flags } });
+/** normalized device coordinates of a point on the node's top face */
+const ndcOf = (r, id, lift = 0) => {
+  const n = r.scene.nodeById.get(id);
+  const p = r._pos(n.x, n.y, n.z);
+  p.y += n.depth + lift;
+  r.camera.updateMatrixWorld();
+  p.project(r.camera);
+  return [p.x, p.y];
+};
 const escape = (target = window) => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 const targetOf = (r) => r._camTarget;
 const expectAt = (r, id) => {
@@ -109,8 +119,8 @@ describe('three renderer picking', () => {
     escape();
     expect(viz.focus).not.toHaveBeenCalled();
   });
-  it('clicks only select without picking', async () => {
-    const { viz, r } = await setup(demoModel());
+  it('clicks only select when advanced.flags.picking is false', async () => {
+    const { viz, r } = await setup(withFlags({ picking: false }));
     expect(r.picking).toBe(false);
     vi.spyOn(r.nodeMeshes[0].mesh, 'raycast').mockImplementation((ray, hits) => hits.push({ distance: 1, object: r.nodeMeshes[0].mesh, instanceId: 0 }));
     r.domElement.dispatchEvent(new MouseEvent('click', { clientX: 5, clientY: 5 }));
@@ -120,6 +130,8 @@ describe('three renderer picking', () => {
   it('the renderer option overrides the model', async () => {
     const { r } = await setup(withPicking(true), { picking: false });
     expect(r.picking).toBe(false);
+    const on = await setup(withFlags({ picking: false }), { picking: true });
+    expect(on.r.picking).toBe(true);
   });
   it('refocuses the current pick after a relayout', async () => {
     const { viz, r, c } = await setup(withPicking());
@@ -128,6 +140,82 @@ describe('three renderer picking', () => {
     await viz.relayout({ direction: 'RIGHT' });
     c.advance(200);
     expectAt(r, 'db');
+  });
+});
+
+describe('advanced.flags.picking', () => {
+  it('is on by default', async () => {
+    expect(resolveAdvanced(undefined).flags).toEqual({ picking: true });
+    expect(resolveAdvanced({ flags: { picking: false } }).flags).toEqual({ picking: false });
+    const { r } = await setup(demoModel());
+    expect(r.picking).toBe(true);
+  });
+  it('wins over the older view.picking, which still works on its own', async () => {
+    expect((await setup({ ...withFlags({ picking: false }), view: { picking: true } })).r.picking).toBe(false);
+    expect((await setup({ ...withFlags({ picking: true }), view: { picking: false } })).r.picking).toBe(true);
+    expect((await setup(withPicking(false))).r.picking).toBe(false);
+    expect((await setup(withFlags({}))).r.picking).toBe(true);
+  });
+  it('a click on a node flies the camera there without any setting', async () => {
+    const { viz, r, c } = await setup(demoModel());
+    const canvas = r.domElement;
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0 });
+    const [x, y] = ndcOf(r, 'api');
+    const client = { clientX: ((x + 1) / 2) * 800, clientY: ((1 - y) / 2) * 600 };
+    canvas.dispatchEvent(new MouseEvent('pointerdown', client));
+    canvas.dispatchEvent(new MouseEvent('click', client));
+    expect(viz.selected).toBe('api');
+    expect(r.picks.map((p) => p.id)).toEqual(['api']);
+    c.advance(200);
+    expectAt(r, 'api');
+  });
+  it('parses `advanced { flags ... }` and round-trips it', () => {
+    expect(parse('service a\nadvanced {\n  flags picking=false\n}').advanced).toEqual({ flags: { picking: false } });
+    expect(parse('advanced { flags picking }').advanced.flags).toEqual({ picking: true });
+    const text = stringify(parse('service a\nadvanced {\n  flags picking=false\n}'));
+    expect(text).toContain('  flags picking=false\n');
+    expect(parse(text).advanced.flags).toEqual({ picking: false });
+  });
+  it('validates the flags and publishes them in the schema', () => {
+    expect(validateModel({ nodes: [], advanced: { flags: { picking: false } } }).valid).toBe(true);
+    const bad = validateModel({ nodes: [], advanced: { flags: { picking: 'no', zoom: true } } });
+    expect(bad.errors.map((e) => e.path).sort()).toEqual(['advanced.flags.picking', 'advanced.flags.zoom']);
+    expect(validateModel({ nodes: [], advanced: { flags: [] } }).errors[0].path).toBe('advanced.flags');
+    const flags = schema.properties.advanced.properties.flags;
+    expect(flags.properties.picking).toMatchObject({ type: 'boolean', default: true });
+    expect(flags.additionalProperties).toBe(false);
+  });
+});
+
+describe('ray picking', () => {
+  it('finds nodes with real raycasts, in both cameras', async () => {
+    const { r } = await setup(demoModel());
+    for (const id of ['web', 'api', 'db']) expect(r.pickAt(...ndcOf(r, id))).toBe(id);
+    expect(r.pickAt(0.99, 0.99)).toBeNull();
+    // from the side, nodes on higher layers may hide lower ones: aim at ones in plain view
+    r.setCamera('perspective');
+    for (const id of ['db', 'dlq', 'api']) expect(r.pickAt(...ndcOf(r, id))).toBe(id);
+  });
+  it('still finds nodes that moved after a pick cached the mesh bounds', async () => {
+    const { viz, r, c } = await setup(demoModel());
+    // a hover while one layer is isolated caches bounds that hold that layer only
+    viz.layers.isolate('data');
+    expect(r.pickAt(...ndcOf(r, 'db'))).toBe('db');
+    viz.layers.isolate(null);
+    expect(r.pickAt(...ndcOf(r, 'web'))).toBe('web');
+    // the same for a hover in the middle of a relayout transition
+    await viz.relayout({ direction: 'RIGHT' });
+    c.advance(16);
+    r.pickAt(0, 0);
+    c.advance(200);
+    for (const id of ['web', 'api', 'db']) expect(r.pickAt(...ndcOf(r, id))).toBe(id);
+  });
+  it('an upright column picks the node it stands on', async () => {
+    const { r } = await setup({ nodes: [{ id: 's', kind: 'stack', items: ['a', 'b', 'c', 'd', 'e', 'f'], orthogonal: true }], edges: [] });
+    r.setCamera('perspective');
+    const s = r.scene.nodeById.get('s');
+    // aim at the top frame, well above the base box
+    expect(r.pickAt(...ndcOf(r, 's', s.rise - 4))).toBe('s');
   });
 });
 

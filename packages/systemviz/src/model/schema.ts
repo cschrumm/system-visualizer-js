@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { LIGHT_TYPES, MATERIAL_TYPES, SHADOW_TYPES, DEFAULT_LIGHTS, LIGHT_PROPERTIES, MATERIAL_PROPERTIES, TEXTURE_PROPERTIES, UNSUPPORTED_MATERIALS, ENUM_VALUES, canonicalType } from './advanced.js';
+import { LIGHT_TYPES, MATERIAL_TYPES, SHADOW_TYPES, DEFAULT_LIGHTS, LIGHT_PROPERTIES, MATERIAL_PROPERTIES, TEXTURE_PROPERTIES, UNSUPPORTED_MATERIALS, ENUM_VALUES, FLAG_NAMES, canonicalType } from './advanced.js';
 import type { PropertyKind } from './advanced.js';
 import { CSS_COLORS, isColorValue } from '../util/color.js';
 
@@ -179,7 +179,7 @@ export const schema = {
     view: {
       type: 'object',
       properties: {
-        picking: { type: 'boolean' },
+        picking: { type: 'boolean', description: 'older spelling of advanced.flags.picking, which wins when both are set' },
       },
       additionalProperties: true,
     },
@@ -209,6 +209,14 @@ export const schema = {
             receivers: { enum: ['layers', 'ground', 'none'] },
           },
           additionalProperties: true,
+        },
+        flags: {
+          type: 'object',
+          description: 'viewer switches',
+          properties: {
+            picking: { type: 'boolean', default: true, description: 'click a node to fly the camera to it, Escape to go back' },
+          },
+          additionalProperties: false,
         },
       },
       additionalProperties: true,
@@ -436,6 +444,16 @@ function validateAdvanced(model: any, err: (path: string, message: string) => vo
         if (s.type != null && !(SHADOW_TYPES as readonly string[]).includes(s.type)) err('advanced.shadow.type', `type must be ${SHADOW_TYPES.join(', ')}`);
         if (s.mapSize != null && (typeof s.mapSize !== 'number' || s.mapSize < 1)) err('advanced.shadow.mapSize', 'mapSize must be a positive number');
         if (s.receivers != null && !['layers', 'ground', 'none'].includes(s.receivers)) err('advanced.shadow.receivers', 'receivers must be layers, ground or none');
+      }
+    }
+    const f = a.flags;
+    if (f != null) {
+      if (typeof f !== 'object' || Array.isArray(f)) err('advanced.flags', 'flags must be an object');
+      else {
+        for (const [k, v] of Object.entries(f)) {
+          if (!(FLAG_NAMES as string[]).includes(k)) err(`advanced.flags.${k}`, `unknown flag "${k}" (expected ${FLAG_NAMES.join(', ')})`);
+          else if (typeof v !== 'boolean') err(`advanced.flags.${k}`, `${k} must be a boolean`);
+        }
       }
     }
   }

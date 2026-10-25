@@ -196,8 +196,8 @@ and `systemviz/schema.json` is a JSON Schema (draft 2020-12) for it.
   ],
   "styles": { "edge.publish": { "color": "#f59e0b", "dash": true } },
   "layout": { "engine": "layered", "direction": "DOWN", "routing": "orthogonal" },
-  "view": { "picking": true },
   "advanced": {
+    "flags": { "picking": true },
     "lights": [{ "name": "sun", "intensity": 2 }],
     "materials": [{ "type": "PhongMaterial", "name": "matte", "shininess": 10 }],
     "shadow": { "enabled": true }
@@ -205,10 +205,10 @@ and `systemviz/schema.json` is a JSON Schema (draft 2020-12) for it.
 }
 ```
 
-`view` holds viewer options. `view.picking: true` turns on click-to-focus in
-the three.js renderer ([section 12.1](#121-threejs-renderer)). `advanced` sets
-the lights, materials and shadows of the three.js renderer
-([section 4.8](#48-lights-materials-and-shadow)).
+`advanced` sets the lights, materials and shadows of the three.js renderer and
+its viewer `flags` ([section 4.8](#48-lights-materials-and-shadow)).
+`flags.picking` (on by default) lets a click fly the camera to a node
+([section 12.1](#121-threejs-renderer)). `view.picking` is its older spelling.
 
 Only `nodes` is required. Unknown properties on any element are kept and passed
 through to layouts, renderers and plugins.
@@ -237,7 +237,8 @@ has no layers at all, one implicit layer is created.
 | `width`, `height`, `depth` | number | override the kind's size (world units) |
 | `x`, `y`, `pinned` | number, boolean | fixed center for the `manual` engine, or pinned in other engines |
 | `longRunning` | boolean | draws the node as a long-running process (pulse ring) |
-| `orthogonal` | boolean | queues and stacks only: in the 3D perspective view the item boxes (frames, slots) stand at a right angle on top of the base box ([section 10](#101-orthogonal-queues-and-stacks)) |
+| `orthogonal` | boolean | queues, stacks and trees: in the 3D perspective view the items stand upright on a fixed base box ([section 10.1](#101-orthogonal-queues-stacks-and-trees)) |
+| `uprightHeight`, `uprightMinScale` | number | `orthogonal` items: the height they may reach before they shrink, and the smallest scale (0–1) before the layers above move up |
 | `material` | string | name of a material in `advanced.materials` ([section 4.8](#48-lights-materials-and-shadow)) |
 | `ports` | array | see [ports](#44-ports) |
 | `style` | object | per-node style, see [styles](#47-styles) |
@@ -366,11 +367,12 @@ Colors are CSS hex strings (`#f59e0b`) or named colors.
 
 ### 4.8 Lights, materials and shadow
 
-`advanced` controls how the three.js renderer lights and shades the scene. It
-has three parts, all optional. The model keeps only what you wrote;
+`advanced` controls how the three.js renderer lights and shades the scene, and
+holds its viewer switches. It has four parts, all optional. The model keeps only what you wrote;
 `resolveAdvanced(model.advanced)` (exported from `systemviz`) returns it with
 the defaults below filled in. Without `advanced` the scene looks exactly as it
-does by default: an ambient light, the `sun`, Lambert-shaded nodes, no shadows.
+does by default: an ambient light, the `sun`, Lambert-shaded nodes, no shadows,
+and picking on.
 The SVG renderer ignores `advanced` and `material`.
 
 ```json
@@ -384,11 +386,12 @@ The SVG renderer ignores `advanced` and `material`.
     { "type": "PhongMaterial", "name": "matte", "shininess": 10 },
     { "type": "PhysicalMaterial", "name": "glass", "roughness": 0.1, "transmission": 0.8, "opacity": 0.9 }
   ],
-  "shadow": { "enabled": true, "mapSize": 2048 }
+  "shadow": { "enabled": true, "mapSize": 2048 },
+  "flags": { "picking": true }
 }
 ```
 
-The three parts in short:
+The four parts in short:
 
 - **Lights**: a list of `{ type, name, ...settings }`. Every scene starts with
   `ambient` and the directional `sun`. An entry with one of those names changes
@@ -409,6 +412,10 @@ The three parts in short:
   overrides it). Only lights with `castShadow` cast shadows, which by default
   is just the `sun`. Nodes and tubes cast and receive them; `receivers` picks
   where else they land (`layers`, `ground` or `none`).
+- **Flags**: on/off switches for the viewer. The only one is `picking`
+  (default `true`): a click flies the camera to the node and Escape goes back.
+  Set `"flags": { "picking": false }` (DSL `flags picking=false`) to make clicks
+  only select. Unknown flags and non-boolean values fail validation.
 
 Every **scalar** property of the three.js class can be set: colors, numbers,
 booleans and enums by name or constant. Texture properties and line, points,
@@ -420,8 +427,9 @@ The full reference, with every type's defaults and settings, the enum names
 and the shadow settings, is in the DSL guide:
 [lights](detailed_dsl.md#42-lights), [materials](detailed_dsl.md#43-materials),
 [settings and enums](detailed_dsl.md#44-settings-values-and-enums),
-[shadows](detailed_dsl.md#45-shadows) and
-[what is not supported](detailed_dsl.md#46-what-is-not-supported).
+[shadows](detailed_dsl.md#45-shadows),
+[what is not supported](detailed_dsl.md#46-what-is-not-supported) and
+[flags](detailed_dsl.md#47-flags).
 
 ### 4.9 Validation and normalization
 
@@ -473,7 +481,7 @@ const model = normalizeModel(json, { strict: true, defaultKind: 'service' });
 The DSL is a line-oriented text form of the model. One statement per line,
 `{ }` blocks for groups, and the usual comments. [detailed_dsl.md](detailed_dsl.md)
 is the full reference for the language and its advanced features (lights,
-materials, shadows, orthogonal queues and stacks, validation), with worked
+materials, shadows, flags, orthogonal queues, stacks and trees, validation), with worked
 examples.
 
 ```
@@ -482,8 +490,8 @@ layer edge z=2 "Edge"
 layer services z=1
 layer data z=0
 layout engine=layered dir=right routing=orthogonal nodeGap=40 layerGap=160
-view picking
 advanced {
+  flags picking
   lights { sun intensity=1.8 }
   materials {
     PhongMaterial matte shininess=20
@@ -534,7 +542,7 @@ style group.box fill=#1e293b
 | edge | `<a> -> <b> [-> <c> ...] [: <kind>] ["label"] [key=value ...]`, also `<-` and `<->` |
 | style | `style <selector> key=value ...` with the selectors of [section 4.7](#47-styles) |
 | layout | `layout engine=.. dir=.. routing=.. strategy=.. nodeGap=.. rankGap=.. edgeGap=.. padding=.. layerGap=.. scale=..` |
-| view | `view [picking]` sets `model.view`. `picking` (or `picking=true`) lets the user click a node to point the camera at it; Escape goes back to the previous pick |
+| view | `view [picking]` sets `model.view`. `view picking=false` is the older spelling of `advanced { flags picking=false }`; picking is on by default |
 | advanced | `advanced { lights { ... } materials { ... } shadow [key=value ...] }` sets `model.advanced`, see below |
 
 The `advanced` block takes three statements, one per line (or separated by `;`):
@@ -963,16 +971,20 @@ Items can be any value; strings become `{ id, label }`. Behaviour worth knowing:
 - Every operation is also available as a stream event:
   `{ "type": "primitive.op", "id": "orders-dlq", "op": "clear" }`.
 
-### 10.1 Orthogonal queues and stacks
+### 10.1 Orthogonal queues, stacks and trees
 
 With `orthogonal: true` (DSL flag `orthogonal`, or `style queue orthogonal` /
-`style stack orthogonal` for every node of the kind), a queue's slots and a
-stack's frames stand **at a right angle on top of the base box** instead of
-lying on its top face. The base box stays on its layer plane, and the layout
-does not change. This only shows in the perspective camera of the three.js
-renderer: the top view and the SVG renderer draw the items flat, and
+`style stack orthogonal` for every node of the kind), a queue's slots, a
+stack's frames and a tree's nodes stand **upright on top of the base box**
+instead of lying on its top face. A stack pops from the top, a queue dequeues
+from the bottom and the items above move down, and a tree grows upward and
+branches. The base box stays flush on its layer plane at a fixed size, so the
+node grows upward only. Tall columns shrink their items (`uprightHeight`,
+`uprightMinScale`), and past that the layers above move up to make room. This
+only shows in the perspective camera of the three.js renderer: the top view
+and the SVG renderer draw the items flat, shrunk to fit the base, and
 `viz.renderer.setCamera()` redraws them to match. See
-[the DSL guide](detailed_dsl.md#5-orthogonal-queues-and-stacks) for the details
+[the DSL guide](detailed_dsl.md#5-orthogonal-queues-stacks-and-trees) for the details
 and every way to set the flag.
 
 ```json
@@ -1050,7 +1062,7 @@ const viz = createSystemViz(el, { renderer: threeRenderer({ camera: 'perspective
 | `shadows` | model's `advanced.shadow.enabled` | turn shadows on or off, overriding the model ([section 4.8](#48-lights-materials-and-shadow)) |
 | `pixelRatio`, `antialias`, `alpha` | | WebGL renderer settings |
 | `interactive` | true | picking: click selects, pointer move hovers |
-| `picking` | model's `view.picking` | click also points the camera at the node; Escape goes back (see below) |
+| `picking` | model's `advanced.flags.picking`, else `view.picking`, else true | click also points the camera at the node; Escape goes back (see below) |
 | `maxParticles` | 5000 | instanced particle pool |
 | `autoFit` | true | fit the camera to the first layout (later layouts keep the camera where it is) |
 | `transition` | 400 | ms for animated moves |
@@ -1060,7 +1072,7 @@ Nodes are drawn with one `InstancedMesh` per shape and material, edges as merged
 geometry (or tubes for edges with a `material`), particles as one instanced mesh, items (frames, slots, tree nodes)
 as small instanced boxes. Selection highlights the node with the theme's
 `selection` color. With the perspective camera, the frames and slots of
-`orthogonal` queues and stacks stand upright on their base box ([section 10.1](#101-orthogonal-queues-and-stacks)).
+`orthogonal` queues, stacks and trees stand upright on their base box ([section 10.1](#101-orthogonal-queues-stacks-and-trees)).
 A `RectAreaLight` makes the renderer load `RectAreaLightUniformsLib` from
 `three/addons` once (WebGL only).
 
@@ -1076,8 +1088,9 @@ viz.layers.reset();
 viz.renderer.setCamera('perspective');
 ```
 
-Pick navigation. With `view picking` in the DSL (`"view": { "picking": true }`
-in JSON, or `threeRenderer({ picking: true })`), clicking a node flies the
+Pick navigation is on by default (turn it off with `advanced.flags.picking:
+false`, DSL `advanced { flags picking=false }`, or `threeRenderer({ picking:
+false })`). Clicking a node, or an upright column standing on one, flies the
 camera to it: the top view centers and zooms on it, the perspective camera
 keeps its viewing direction and moves closer. Every pick is pushed onto a
 list (`viz.renderer.picks`, entries `{ id, x, y, z }`). Escape pops the list
@@ -1085,7 +1098,8 @@ and flies back to the previous pick, and from the first pick back to the
 fitted overview. A click that ends an orbit drag does not pick, Escape typed
 into a form field is ignored, and with several visualizations on one page
 Escape applies to the one picked last. `viz.focus(id)` and `viz.unfocus()` do
-the same from code, with or without `picking`.
+the same from code, whether picking is on or off. `viz.renderer.pickAt(x, y)`
+returns the node under a canvas point given in normalized device coordinates.
 
 Camera pivot. The camera always looks at, and swivels around, one point: the
 scene origin (0, 0) at the middle height of the layers by default, or the
@@ -1380,7 +1394,7 @@ What to look at on the page:
 - the DSL panel's **Upload model** and **Sample** controls: load a JSON model
   or DSL file, which is checked with `validate()` first. Problems are listed
   with `line:column` or a model path, and an invalid model is not loaded. The
-  `advanced-orthogonal.json` sample shows upright queues and stacks (switch to
+  `advanced-orthogonal.json` sample shows upright queues, stacks and a tree (switch to
   the perspective camera) and several three.js materials and lights.
 
 The server side shows the event formats a backend has to produce: traversals

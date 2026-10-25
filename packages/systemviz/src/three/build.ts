@@ -358,6 +358,17 @@ export function setNodeMatrix(r: R, mesh: InstancedMesh, i: number, n: Positione
   mesh.setMatrixAt(i, r._tmpMatrix);
 }
 
+/**
+ * After moving instances: upload the matrices and drop the cached bounds.
+ * three.js computes an instanced mesh's bounding sphere on the first raycast
+ * and keeps it, so without this, picking misses instances that moved outside it.
+ */
+export function instancesMoved(mesh: InstancedMesh) {
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.boundingSphere = null;
+  mesh.boundingBox = null;
+}
+
 /** World-space center and size of an item box. */
 export type ItemTransform = { p: Vector3, s: Vector3 };
 
@@ -453,7 +464,7 @@ export function tweenItems(r: R, from: Map<string, ItemTransform>, k: number) {
       r._tmpMatrix.compose(p, r._tmpQuat.identity(), s);
       mesh.setMatrixAt(i, r._tmpMatrix);
     });
-    mesh.instanceMatrix.needsUpdate = true;
+    instancesMoved(mesh);
     if (leaving && k >= 1) mesh.visible = false;
   }
 }

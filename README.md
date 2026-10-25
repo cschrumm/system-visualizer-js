@@ -25,6 +25,8 @@ services. Push events in from your application or pull them from an endpoint.
 Full reference: [docs/USAGE.md](docs/USAGE.md) covers the model, the DSL, layout,
 traffic, structural events, primitives, sources, renderers, the custom element,
 themes, extension points and the adapter packages.
+[docs/detailed_dsl.md](docs/detailed_dsl.md) is the detailed DSL reference
+(lights, materials, shadows, orthogonal queues and stacks, validation, grammar).
 
 ## Install
 
@@ -107,7 +109,7 @@ Or the custom element:
 | `systemviz/element` | `SystemVizElement`, `defineElement` (no side effects) | optional |
 | `systemviz/element/define` | registers `<system-viz>` (side effect) | optional |
 | `systemviz/adapters` | sources: SSE, WebSocket, poll, iterable, function, timer | no |
-| `systemviz/schema.json` | JSON Schema for the model | no |
+| `systemviz/schema.json` | JSON Schema for the model (also in [`docs/schema/`](docs/schema/systemviz.schema.json)) | no |
 
 Browser bundles in `dist/`: `systemviz.browser[.min].js` (ESM, `three` left as a
 bare import for import maps) and `systemviz.iife[.min].js` (`SystemViz` global,
@@ -146,7 +148,15 @@ JSON is the canonical format; the DSL compiles to it.
   without a layer takes the layer of its children.
 - Unknown properties are kept and passed through to plugins.
 - `validateModel(json)` checks the schema and references; `normalizeModel(json)`
-  fills defaults.
+  fills defaults. `validate(input)` from `systemviz/dsl` checks DSL text, JSON
+  text or an object in one call and reports `line:column` or a model path.
+- `advanced` accepts every three.js light and mesh material class with its
+  scalar properties (colors, numbers, booleans, enums such as `side=double`).
+- `orthogonal: true` on a queue or stack stands its frames or slots upright on
+  top of the base box in the 3D perspective view. `capacity` is optional; without
+  it the node sizes to its items.
+- The three.js camera keeps the user's view through relayouts, live updates,
+  resizes, layer changes and camera switches; only `fit()` reframes it.
 
 Built-in node kinds: `service`, `database`, `cache`, `queue`, `topic` (`bus`),
 `stack`, `tree`, `box`, `client`, `external`, `gateway`, `function`, `storage`.

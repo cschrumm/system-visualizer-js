@@ -18,7 +18,8 @@ body {
   background: var(--bg);
   color: var(--text);
   display: grid;
-  grid-template-columns: 380px 1fr;
+  --sidebar-w: 380px;
+  grid-template-columns: var(--sidebar-w) 1fr;
   grid-template-rows: minmax(0, 1fr) 220px;
   grid-template-areas: "sidebar main" "sidebar panels";
   height: 100vh;
@@ -33,7 +34,7 @@ button, select, input { font: inherit; }
 button { padding: 4px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); cursor: pointer; }
 button:hover { border-color: var(--accent); }
 button.active { background: var(--accent); color: white; border-color: var(--accent); }
-textarea { width: 100%; min-height: 220px; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
+textarea { width: 100%; min-height: 220px; resize: vertical; padding: 6px 8px; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
 .muted { color: var(--muted); font-size: 12px; }
 .main { grid-area: main; position: relative; min-width: 0; min-height: 0; }
 .viz { position: absolute; inset: 0; }
@@ -46,3 +47,14 @@ textarea { width: 100%; min-height: 220px; font: 12px/1.4 ui-monospace, SFMono-R
 .log li.structural { color: #b45309; }
 .log li.error { color: #dc2626; }
 .stat { display: inline-block; margin-right: 10px; }
+.upload input[type="file"] { max-width: 220px; font-size: 12px; }
+.errors { margin: 0; padding: 6px 8px 6px 22px; border: 1px solid #fca5a5; border-radius: 6px; background: rgba(220, 38, 38, .08); color: #dc2626; font: 11px/1.5 ui-monospace, monospace; max-height: 180px; overflow: auto; }
+.errors code { color: var(--text); }
+.header-row { justify-content: space-between; flex-wrap: nowrap; }
+kbd { font: 11px ui-monospace, monospace; padding: 0 4px; border: 1px solid var(--border); border-radius: 4px; }
+/* drag handle on the side panel's right edge */
+.resizer { position: fixed; top: 0; bottom: 0; left: calc(var(--sidebar-w) - 3px); width: 6px; cursor: col-resize; z-index: 4; }
+.resizer:hover, .resizer:focus-visible, body.resizing .resizer { background: var(--accent); opacity: .5; outline: none; }
+body.resizing { cursor: col-resize; user-select: none; }
+/* a wide side panel gives the editor the spare height */
+body.sidebar-wide #dsl { min-height: 45vh; }

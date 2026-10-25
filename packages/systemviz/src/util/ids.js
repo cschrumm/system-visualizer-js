@@ -11,11 +11,6 @@ export function uid(prefix = 'id') {
   return `${prefix}_${counter.toString(36)}`;
 }
 
-/** Reset the counter (tests only). */
-export function resetIds() {
-  counter = 0;
-}
-
 /**
  * Convert `long-running` / `long_running` style keys to camelCase.
  * @param {string} key

@@ -48,6 +48,7 @@
  * @property {string | null} parent
  * @property {boolean} [isGroup]  true when this node stands for a collapsed group
  * @property {boolean} [longRunning]
+ * @property {boolean} [orthogonal]  a queue or stack that stands upright on its layer plane in the 3D perspective view
  * @property {number} [capacity]
  * @property {PositionedItem[]} [items]
  * @property {Record<string, any>} [meta]

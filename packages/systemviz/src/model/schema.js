@@ -1,5 +1,72 @@
 // SPDX-License-Identifier: Apache-2.0
-import { LIGHT_TYPES, MATERIAL_TYPES, SHADOW_TYPES, DEFAULT_LIGHTS } from './advanced.js';
+import { LIGHT_TYPES, MATERIAL_TYPES, SHADOW_TYPES, DEFAULT_LIGHTS, LIGHT_PROPERTIES, MATERIAL_PROPERTIES, TEXTURE_PROPERTIES, UNSUPPORTED_MATERIALS, ENUM_VALUES, canonicalType } from './advanced.js';
+import { CSS_COLORS, isColorValue } from '../util/color.js';
+
+export { isColorValue };
+
+/**
+ * three.js class name of a short type name (`PhongMaterial` -> `MeshPhongMaterial`).
+ * @param {string} t
+ */
+function className(t) {
+  return t.endsWith('Material') && t !== 'ShadowMaterial' ? `Mesh${t}` : t;
+}
+
+/**
+ * JSON Schema of one setting kind (see `PropertyKind` in advanced.js).
+ * @param {string} kind
+ * @param {string} prop
+ * @returns {Record<string, any>}
+ */
+function kindSchema(kind, prop) {
+  switch (kind) {
+    case 'color':
+      return { $ref: '#/$defs/color' };
+    case 'number':
+      return { type: 'number' };
+    case 'boolean':
+      return { type: 'boolean' };
+    case 'string':
+      return { type: 'string', minLength: 1 };
+    case 'vec2':
+      return { anyOf: [{ type: 'number' }, { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }] };
+    case 'sh':
+      return { type: 'array', minItems: 9, maxItems: 9, items: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 }, description: '9 spherical-harmonic coefficients [r, g, b]' };
+    default:
+      return { enum: [...Object.keys(ENUM_VALUES[prop]), ...Object.values(ENUM_VALUES[prop])], description: 'name or three.js constant' };
+  }
+}
+
+/**
+ * Schema of a light or material entry: the allowed `type` names, and per type
+ * (`if type is X then`) exactly the settings that type has.
+ * @param {readonly string[]} types
+ * @param {Record<string, Record<string, string>>} tables
+ * @param {boolean} typeRequired
+ */
+function entrySchema(types, tables, typeRequired) {
+  /** @param {Record<string, string>} table */
+  const settings = (table) => ({
+    properties: Object.fromEntries(Object.entries(table).map(([k, kind]) => [k, k === 'type' ? true : kindSchema(kind, k)])),
+    additionalProperties: false,
+  });
+  /** @type {Record<string, any>[]} */
+  const branches = types.map((t) => ({
+    if: { required: ['type'], properties: { type: { enum: [...new Set([t, className(t)])] } } },
+    then: settings(tables[t]),
+  }));
+  // lights without a type change the preconfigured `sun` (directional) or `ambient` light
+  if (!typeRequired) branches.push({ if: { not: { required: ['type'] } }, then: settings(tables.DirectionalLight) });
+  return {
+    type: 'object',
+    required: typeRequired ? ['type', 'name'] : ['name'],
+    properties: {
+      type: { enum: [...new Set(types.flatMap((t) => [t, className(t)]))], description: 'short name or three.js class name' },
+      name: { type: 'string', minLength: 1 },
+    },
+    allOf: branches,
+  };
+}
 
 /**
  * JSON Schema (draft 2020-12) for the canonical systemviz model.
@@ -8,6 +75,7 @@ import { LIGHT_TYPES, MATERIAL_TYPES, SHADOW_TYPES, DEFAULT_LIGHTS } from './adv
 export const schema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   $id: 'https://systemviz.dev/schema/v1.json',
+  description: 'Generated from packages/systemviz/src/model/schema.js; a copy is kept at docs/schema/systemviz.schema.json.',
   title: 'systemviz model',
   type: 'object',
   properties: {
@@ -45,6 +113,7 @@ export const schema = {
           capacity: { type: 'integer', minimum: 0 },
           items: { type: 'array' },
           longRunning: { type: 'boolean' },
+          orthogonal: { type: 'boolean', description: 'queues and stacks: stand upright on the layer plane in the 3D perspective view' },
           material: { type: 'string', description: 'name of a material in advanced.materials' },
           ports: {
             type: 'array',
@@ -125,29 +194,13 @@ export const schema = {
       properties: {
         lights: {
           type: 'array',
-          items: {
-            type: 'object',
-            required: ['name'],
-            properties: {
-              type: { enum: [...LIGHT_TYPES] },
-              name: { type: 'string', minLength: 1 },
-              at: { type: 'string' },
-              enabled: { type: 'boolean' },
-            },
-            additionalProperties: true,
-          },
+          description: 'lights; an entry without type changes a preconfigured light (sun, ambient)',
+          items: entrySchema(LIGHT_TYPES, LIGHT_PROPERTIES, false),
         },
         materials: {
           type: 'array',
-          items: {
-            type: 'object',
-            required: ['type', 'name'],
-            properties: {
-              type: { enum: [...MATERIAL_TYPES] },
-              name: { type: 'string', minLength: 1 },
-            },
-            additionalProperties: true,
-          },
+          description: 'named materials; the first is the default for nodes',
+          items: entrySchema(MATERIAL_TYPES, MATERIAL_PROPERTIES, true),
         },
         shadow: {
           type: 'object',
@@ -169,6 +222,15 @@ export const schema = {
   },
   additionalProperties: true,
   $defs: {
+    color: {
+      description: 'a color three.js understands: #rgb, #rrggbb, rgb(), hsl(), a CSS color name or a 0xRRGGBB number',
+      anyOf: [
+        { type: 'string', pattern: '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$' },
+        { type: 'string', pattern: '^(rgb|hsl)a?\\(.*\\)$' },
+        { enum: [...CSS_COLORS] },
+        { type: 'integer', minimum: 0, maximum: 16777215 },
+      ],
+    },
     layoutOptions: {
       type: 'object',
       properties: {
@@ -251,6 +313,7 @@ export function validateModel(model) {
     }
     if (n.capacity != null && (!Number.isInteger(n.capacity) || n.capacity < 0)) err(`${p}.capacity`, 'capacity must be a non-negative integer');
     if (n.items != null && !Array.isArray(n.items)) err(`${p}.items`, 'items must be an array');
+    if (n.orthogonal != null && typeof n.orthogonal !== 'boolean') err(`${p}.orthogonal`, 'orthogonal must be a boolean');
     if (n.ports != null) {
       if (!Array.isArray(n.ports)) err(`${p}.ports`, 'ports must be an array');
       else n.ports.forEach((port, j) => {
@@ -344,7 +407,6 @@ function validateAdvanced(model, err) {
   const materials = new Set();
   if (a != null) {
     if (typeof a !== 'object' || Array.isArray(a)) return err('advanced', 'advanced must be an object');
-    const defaults = new Set(DEFAULT_LIGHTS.map((l) => l.name));
     for (const key of /** @type {const} */ (['lights', 'materials'])) {
       if (a[key] == null) continue;
       if (!Array.isArray(a[key])) {
@@ -352,6 +414,7 @@ function validateAdvanced(model, err) {
         continue;
       }
       const types = /** @type {readonly string[]} */ (key === 'lights' ? LIGHT_TYPES : MATERIAL_TYPES);
+      const tables = key === 'lights' ? LIGHT_PROPERTIES : MATERIAL_PROPERTIES;
       const seen = new Set();
       a[key].forEach((e, i) => {
         const p = `advanced.${key}[${i}]`;
@@ -359,10 +422,18 @@ function validateAdvanced(model, err) {
         if (typeof e.name !== 'string' || !e.name) err(`${p}.name`, 'name is required');
         else if (seen.has(e.name)) err(`${p}.name`, `duplicate name "${e.name}"`);
         else seen.add(e.name);
-        // a light without a type changes one of the default lights (sun, ambient)
-        if (e.type == null && !(key === 'lights' && defaults.has(e.name))) err(`${p}.type`, `type is required (${types.join(', ')})`);
-        else if (e.type != null && !types.includes(e.type)) err(`${p}.type`, `unknown type "${e.type}" (${types.join(', ')})`);
         if (key === 'materials' && e.enabled !== false && typeof e.name === 'string') materials.add(e.name);
+        // a light without a type changes one of the default lights (sun, ambient)
+        let type = e.type == null && key === 'lights' ? DEFAULT_LIGHTS.find((l) => l.name === e.name)?.type : undefined;
+        if (e.type == null && !type) return err(`${p}.type`, `type is required (${types.join(', ')})`);
+        if (e.type != null) {
+          type = typeof e.type === 'string' ? canonicalType(e.type) : undefined;
+          if (!type || !types.includes(type)) {
+            const reason = /** @type {Record<string, string>} */ (UNSUPPORTED_MATERIALS)[e.type];
+            return err(`${p}.type`, reason ? `"${e.type}" is not supported: ${reason}` : `unknown type "${e.type}" (${types.join(', ')})`);
+          }
+        }
+        validateProperties(e, tables[/** @type {string} */ (type)], p, /** @type {string} */ (type), err);
       });
     }
     const s = a.shadow;
@@ -385,6 +456,37 @@ function validateAdvanced(model, err) {
   (Array.isArray(model.nodes) ? model.nodes : []).forEach((n, i) => ref(n?.material ?? n?.style?.material, `nodes[${i}].material`));
   (Array.isArray(model.edges) ? model.edges : []).forEach((e, i) => ref(e?.material ?? e?.style?.material, `edges[${i}].material`));
   if (model.styles && typeof model.styles === 'object') for (const [sel, st] of Object.entries(model.styles)) ref(/** @type {any} */ (st)?.material, `styles.${sel}.material`);
+}
+
+/**
+ * Check every setting of a light or material against the property table of its type.
+ * @param {Record<string, any>} entry
+ * @param {Record<string, string>} table
+ * @param {string} path
+ * @param {string} type
+ * @param {(path: string, message: string) => void} err
+ */
+function validateProperties(entry, table, path, type, err) {
+  for (const [k, v] of Object.entries(entry)) {
+    const p = `${path}.${k}`;
+    const kind = table[k];
+    if (!kind) {
+      if ((/** @type {readonly string[]} */ (TEXTURE_PROPERTIES)).includes(k)) err(p, `texture property "${k}" is not supported; only colors, numbers, booleans and enums can be set`);
+      else err(p, `${type} has no property "${k}"`);
+      continue;
+    }
+    if (kind === 'string' && k !== 'type' && typeof v !== 'string') err(p, `${k} must be a string`);
+    else if (kind === 'number' && (typeof v !== 'number' || !Number.isFinite(v))) err(p, `${k} must be a number`);
+    else if (kind === 'boolean' && typeof v !== 'boolean') err(p, `${k} must be a boolean`);
+    else if (kind === 'color' && !isColorValue(v)) err(p, `${k} must be a color (#rrggbb, rgb(), hsl(), a CSS color name or a number)`);
+    else if (kind === 'vec2' && !(typeof v === 'number' || (Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'number')))) err(p, `${k} must be a number or [x, y]`);
+    else if (kind === 'sh' && !(Array.isArray(v) && v.length === 9 && v.every((c) => Array.isArray(c) && c.length === 3 && c.every((x) => typeof x === 'number')))) err(p, `${k} must be 9 [r, g, b] coefficients`);
+    else if (kind === 'enum') {
+      const values = ENUM_VALUES[k];
+      const ok = typeof v === 'number' ? Object.values(values).includes(v) : typeof v === 'string' && v in values;
+      if (!ok) err(p, `${k} must be one of ${Object.keys(values).join(', ')} (or the matching three.js constant)`);
+    }
+  }
 }
 
 export class ModelError extends Error {

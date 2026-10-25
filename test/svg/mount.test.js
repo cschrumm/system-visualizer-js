@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
-import { createSystemViz, svgRenderer } from '../src/index.js';
-import { SystemVizElement, defineElement } from '../src/element/index.js';
+import { createSystemViz, svgRenderer } from 'systemviz';
+import { SystemVizElement, defineElement } from 'systemviz/element';
 
 const model = {
   nodes: [{ id: 'a', longRunning: true }, { id: 'b', kind: 'queue', items: ['x'] }],

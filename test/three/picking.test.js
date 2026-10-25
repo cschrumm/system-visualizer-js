@@ -144,3 +144,57 @@ describe('several vizzes on one page', () => {
     b.viz.dispose();
   });
 });
+
+describe('camera pivot', () => {
+  it('the overview looks at the scene origin (0, 0)', async () => {
+    const { r } = await setup(demoModel());
+    const origin = r._pos(0, 0, (r.scene.bounds.minZ + r.scene.bounds.maxZ) / 2);
+    expect(targetOf(r).distanceTo(origin)).toBeCloseTo(0, 5);
+    r.setCamera('perspective');
+    expect(targetOf(r).distanceTo(origin)).toBeCloseTo(0, 5);
+  });
+  it('controls that load after the first fit swivel around the current target, without panning', async () => {
+    const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+    const { viz, r, c } = await setup(withPicking(), { controls: OrbitControls, camera: 'perspective' });
+    // as when OrbitControls arrives from the lazy import after the scene was framed
+    r.controls.target.set(0, 0, 0);
+    r.controls.dispose();
+    r.controls = null;
+    await r._setupControls();
+    expect(r.controls.target.distanceTo(targetOf(r))).toBeCloseTo(0, 5);
+    expect(r.controls.enablePan).toBe(false);
+    const before = r.camera.position.clone();
+    r.controls.update();
+    expect(r.camera.position.distanceTo(before)).toBeCloseTo(0, 3); // no jump on the first update
+    // a pick moves the pivot to the node
+    viz.focus('api');
+    c.advance(200);
+    expect(r.controls.target.distanceTo(targetOf(r))).toBeCloseTo(0, 5);
+    expectAt(r, 'api');
+  });
+  it('pan: true opts back into panning', async () => {
+    const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+    const { r } = await setup(demoModel(), { controls: OrbitControls, pan: true });
+    await Promise.resolve();
+    expect(r.controls.enablePan).toBe(true);
+  });
+  it('the top view orbits around the vertical (+y) axis, with -z at the top of the screen', async () => {
+    const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+    const { r, c } = await setup(demoModel(), { controls: OrbitControls });
+    await Promise.resolve();
+    expect(r.ortho.up.toArray()).toEqual([0, 1, 0]);
+    const screenUp = (cam) => cam.up.clone().applyQuaternion(cam.quaternion);
+    expect(screenUp(r.ortho).z).toBeCloseTo(-1, 3);
+    // an up/down drag tilts the camera down from overhead...
+    const height = r.ortho.position.y - r.controls.target.y;
+    r.controls.rotateUp(-Math.PI / 4);
+    c.advance(1000);
+    const tilted = r.ortho.position.y - r.controls.target.y;
+    expect(tilted).toBeLessThan(height * 0.8);
+    // ...and a left/right drag swings it around the vertical, keeping its height
+    r.controls.rotateLeft(Math.PI / 2);
+    c.advance(1000);
+    expect(Math.abs(r.ortho.position.y - r.controls.target.y - tilted)).toBeLessThan(tilted * 0.01);
+    expect(Math.abs(r.ortho.position.x - r.controls.target.x)).toBeGreaterThan(height * 0.5);
+  });
+});

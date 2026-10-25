@@ -5,9 +5,10 @@ import { createRegistry } from './registry.js';
 import { resolveTheme } from './theme.js';
 import { runLayout, installBuiltinLayouts, computeNodeSize } from './layout/index.js';
 import { installBuiltinPrimitives, applyPrimitiveOp } from './primitives/index.js';
-import { TrafficEngine, defaultColorizeNode } from './traffic/engine.js';
+import { TrafficEngine } from './traffic/engine.js';
 import { createSource, installBuiltinSources } from './adapters/index.js';
 import { svgRenderer, renderToString } from './svg/index.js';
+import { isStackOrQueueKind } from './layout/micro/kinds.js';
 
 /**
  * @typedef {import('./layout/scene.js').PositionedScene} PositionedScene
@@ -100,6 +101,8 @@ export class SystemViz extends Emitter {
     this.hooks = { ...(options.hooks ?? {}) };
     this.transition = { duration: 400, ...(options.transition ?? {}) };
     this.autoLayout = options.autoLayout ?? true;
+    /** true while load() replaces the graph, so its change events do not trigger a relayout */
+    this.autoLayoutSuspended = false;
     /** @type {PositionedScene | null} */
     this.scene = null;
     this.traffic = new TrafficEngine({ graph: this.graph, registry: this.registry, theme: this.theme, ...(options.traffic ?? {}) });
@@ -283,7 +286,11 @@ export class SystemViz extends Emitter {
     });
   }
 
-  /** Cheap path for item changes (push/pop/enqueue): recompute micro layouts in place. */
+  /**
+   * Cheap path for item changes (push/pop/enqueue): recompute micro layouts in
+   * place. A queue or stack without `capacity` grows with its items, so when
+   * one changes size it needs a real relayout instead.
+   */
   _refreshItems() {
     if (!this.scene) return;
     let changed = false;
@@ -293,6 +300,10 @@ export class SystemViz extends Emitter {
       const kind = this.registry.getKind(model.kind);
       if (!kind.layout) continue;
       const size = computeNodeSize(model, this.registry, this.scene.options);
+      if (isStackOrQueueKind(kind) && this.autoLayout && (size.width !== n.width || size.height !== n.height)) {
+        this._scheduleLayout();
+        return;
+      }
       n.items = size.items;
       n.meta = size.meta;
       n.data = model;
@@ -450,7 +461,6 @@ export class SystemViz extends Emitter {
     this.renderer?.dispose();
     this.renderer = null;
     this.traffic.clear();
-    this.traffic.clear();
     this.clear();
   }
 }
@@ -464,4 +474,3 @@ export function createSystemViz(container, options) {
   return new SystemViz(container, options);
 }
 
-export { defaultColorizeNode };

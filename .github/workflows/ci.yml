@@ -49,5 +49,7 @@ jobs:
           cache-dependency-path: examples/fastapi-site/requirements-dev.txt
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
+      - name: Build leaves committed files unchanged
+        run: git diff --exit-code -- packages
       - run: pip install -r examples/fastapi-site/requirements-dev.txt
       - run: pnpm run test:py

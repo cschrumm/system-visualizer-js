@@ -177,3 +177,19 @@ describe('three renderer advanced settings', () => {
     expect(nowDisposed).toBe(true);
   });
 });
+
+describe('every three.js light and material type', () => {
+  it('builds each material and light class', async () => {
+    const THREE = await import('three');
+    const { MATERIAL_TYPES, LIGHT_TYPES } = await import('systemviz');
+    const materials = MATERIAL_TYPES.map((type, i) => ({ type, name: `m${i}`, side: 'double' }));
+    const lights = LIGHT_TYPES.map((type, i) => ({ type, name: `l${i}` }));
+    const { r } = await setup(withAdvanced({ materials, lights }));
+    for (const [i, type] of MATERIAL_TYPES.entries()) {
+      const m = r.materials.get(`m${i}`);
+      expect(m).toBeInstanceOf(THREE[type] ?? THREE[`Mesh${type}`]);
+      expect(m.side).toBe(THREE.DoubleSide);
+    }
+    for (const [i, type] of LIGHT_TYPES.entries()) expect(lightNamed(r, `l${i}`)).toBeInstanceOf(THREE[type]);
+  });
+});

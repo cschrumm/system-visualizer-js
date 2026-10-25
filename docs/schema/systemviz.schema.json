@@ -1,0 +1,3790 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://systemviz.dev/schema/v1.json",
+  "description": "Generated from packages/systemviz/src/model/schema.js; a copy is kept at docs/schema/systemviz.schema.json.",
+  "title": "systemviz model",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "z": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "layer": {
+            "type": "string"
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0
+          },
+          "height": {
+            "type": "number",
+            "minimum": 0
+          },
+          "depth": {
+            "type": "number",
+            "minimum": 0
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array"
+          },
+          "longRunning": {
+            "type": "boolean"
+          },
+          "orthogonal": {
+            "type": "boolean",
+            "description": "queues and stacks: stand upright on the layer plane in the 3D perspective view"
+          },
+          "material": {
+            "type": "string",
+            "description": "name of a material in advanced.materials"
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[^/]+(/(top|bottom|left|right)(/(0(\\.\\d+)?|1(\\.0+)?))?)?$",
+                  "description": "shorthand \"id\", \"id/side\" or \"id/side/position\""
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "side": {
+                      "enum": [
+                        "top",
+                        "bottom",
+                        "left",
+                        "right"
+                      ]
+                    },
+                    "position": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "style": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "fromPort": {
+            "type": "string"
+          },
+          "toPort": {
+            "type": "string"
+          },
+          "bidirectional": {
+            "type": "boolean"
+          },
+          "weight": {
+            "type": "number"
+          },
+          "material": {
+            "type": "string",
+            "description": "name of a material in advanced.materials; draws the edge as a tube"
+          },
+          "style": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "layer": {
+            "type": "string"
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "collapsed": {
+            "type": "boolean"
+          },
+          "layout": {
+            "$ref": "#/$defs/layoutOptions"
+          },
+          "style": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "styles": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object"
+      }
+    },
+    "layout": {
+      "$ref": "#/$defs/layoutOptions"
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "picking": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "advanced": {
+      "type": "object",
+      "properties": {
+        "lights": {
+          "type": "array",
+          "description": "lights; an entry without type changes a preconfigured light (sun, ambient)",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "type": {
+                "enum": [
+                  "AmbientLight",
+                  "DirectionalLight",
+                  "PointLight",
+                  "SpotLight",
+                  "HemisphereLight",
+                  "RectAreaLight",
+                  "LightProbe"
+                ],
+                "description": "short name or three.js class name"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "AmbientLight"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "at": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "z": {
+                      "type": "number"
+                    },
+                    "intensity": {
+                      "type": "number"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "castShadow": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "DirectionalLight"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "at": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "z": {
+                      "type": "number"
+                    },
+                    "intensity": {
+                      "type": "number"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "castShadow": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "PointLight"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "at": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "z": {
+                      "type": "number"
+                    },
+                    "intensity": {
+                      "type": "number"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "castShadow": {
+                      "type": "boolean"
+                    },
+                    "distance": {
+                      "type": "number"
+                    },
+                    "decay": {
+                      "type": "number"
+                    },
+                    "power": {
+                      "type": "number"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "SpotLight"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "at": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "z": {
+                      "type": "number"
+                    },
+                    "intensity": {
+                      "type": "number"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "castShadow": {
+                      "type": "boolean"
+                    },
+                    "distance": {
+                      "type": "number"
+                    },
+                    "decay": {
+                      "type": "number"
+                    },
+                    "power": {
+                      "type": "number"
+                    },
+                    "angle": {
+                      "type": "number"
+                    },
+                    "penumbra": {
+                      "type": "number"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "HemisphereLight"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "at": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "z": {
+                      "type": "number"
+                    },
+                    "intensity": {
+                      "type": "number"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "castShadow": {
+                      "type": "boolean"
+                    },
+                    "groundColor": {
+                      "$ref": "#/$defs/color"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "RectAreaLight"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "at": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "z": {
+                      "type": "number"
+                    },
+                    "intensity": {
+                      "type": "number"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "castShadow": {
+                      "type": "boolean"
+                    },
+                    "width": {
+                      "type": "number"
+                    },
+                    "height": {
+                      "type": "number"
+                    },
+                    "power": {
+                      "type": "number"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "LightProbe"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "at": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "z": {
+                      "type": "number"
+                    },
+                    "intensity": {
+                      "type": "number"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "castShadow": {
+                      "type": "boolean"
+                    },
+                    "sh": {
+                      "type": "array",
+                      "minItems": 9,
+                      "maxItems": 9,
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 3,
+                        "maxItems": 3
+                      },
+                      "description": "9 spherical-harmonic coefficients [r, g, b]"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "not": {
+                    "required": [
+                      "type"
+                    ]
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "at": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "z": {
+                      "type": "number"
+                    },
+                    "intensity": {
+                      "type": "number"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "castShadow": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            ]
+          }
+        },
+        "materials": {
+          "type": "array",
+          "description": "named materials; the first is the default for nodes",
+          "items": {
+            "type": "object",
+            "required": [
+              "type",
+              "name"
+            ],
+            "properties": {
+              "type": {
+                "enum": [
+                  "BasicMaterial",
+                  "MeshBasicMaterial",
+                  "LambertMaterial",
+                  "MeshLambertMaterial",
+                  "PhongMaterial",
+                  "MeshPhongMaterial",
+                  "StandardMaterial",
+                  "MeshStandardMaterial",
+                  "PhysicalMaterial",
+                  "MeshPhysicalMaterial",
+                  "ToonMaterial",
+                  "MeshToonMaterial",
+                  "NormalMaterial",
+                  "MeshNormalMaterial",
+                  "MatcapMaterial",
+                  "MeshMatcapMaterial",
+                  "DepthMaterial",
+                  "MeshDepthMaterial",
+                  "DistanceMaterial",
+                  "MeshDistanceMaterial",
+                  "ShadowMaterial"
+                ],
+                "description": "short name or three.js class name"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "BasicMaterial",
+                        "MeshBasicMaterial"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "opacity": {
+                      "type": "number"
+                    },
+                    "alphaTest": {
+                      "type": "number"
+                    },
+                    "blendSrc": {
+                      "type": "number"
+                    },
+                    "blendDst": {
+                      "type": "number"
+                    },
+                    "blendEquation": {
+                      "type": "number"
+                    },
+                    "blendSrcAlpha": {
+                      "type": "number"
+                    },
+                    "blendDstAlpha": {
+                      "type": "number"
+                    },
+                    "blendEquationAlpha": {
+                      "type": "number"
+                    },
+                    "blendAlpha": {
+                      "type": "number"
+                    },
+                    "stencilWriteMask": {
+                      "type": "number"
+                    },
+                    "stencilFunc": {
+                      "type": "number"
+                    },
+                    "stencilRef": {
+                      "type": "number"
+                    },
+                    "stencilFuncMask": {
+                      "type": "number"
+                    },
+                    "stencilFail": {
+                      "type": "number"
+                    },
+                    "stencilZFail": {
+                      "type": "number"
+                    },
+                    "stencilZPass": {
+                      "type": "number"
+                    },
+                    "polygonOffsetFactor": {
+                      "type": "number"
+                    },
+                    "polygonOffsetUnits": {
+                      "type": "number"
+                    },
+                    "transparent": {
+                      "type": "boolean"
+                    },
+                    "alphaHash": {
+                      "type": "boolean"
+                    },
+                    "alphaToCoverage": {
+                      "type": "boolean"
+                    },
+                    "depthTest": {
+                      "type": "boolean"
+                    },
+                    "depthWrite": {
+                      "type": "boolean"
+                    },
+                    "stencilWrite": {
+                      "type": "boolean"
+                    },
+                    "clipIntersection": {
+                      "type": "boolean"
+                    },
+                    "clipShadows": {
+                      "type": "boolean"
+                    },
+                    "colorWrite": {
+                      "type": "boolean"
+                    },
+                    "polygonOffset": {
+                      "type": "boolean"
+                    },
+                    "dithering": {
+                      "type": "boolean"
+                    },
+                    "premultipliedAlpha": {
+                      "type": "boolean"
+                    },
+                    "forceSinglePass": {
+                      "type": "boolean"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "toneMapped": {
+                      "type": "boolean"
+                    },
+                    "vertexColors": {
+                      "type": "boolean"
+                    },
+                    "side": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "shadowSide": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blending": {
+                      "enum": [
+                        "none",
+                        "normal",
+                        "additive",
+                        "subtractive",
+                        "multiply",
+                        "custom",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "depthFunc": {
+                      "enum": [
+                        "never",
+                        "always",
+                        "less",
+                        "lessEqual",
+                        "equal",
+                        "greaterEqual",
+                        "greater",
+                        "notEqual",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blendColor": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "lightMapIntensity": {
+                      "type": "number"
+                    },
+                    "aoMapIntensity": {
+                      "type": "number"
+                    },
+                    "combine": {
+                      "enum": [
+                        "multiply",
+                        "mix",
+                        "add",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "reflectivity": {
+                      "type": "number"
+                    },
+                    "refractionRatio": {
+                      "type": "number"
+                    },
+                    "wireframe": {
+                      "type": "boolean"
+                    },
+                    "wireframeLinewidth": {
+                      "type": "number"
+                    },
+                    "fog": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "LambertMaterial",
+                        "MeshLambertMaterial"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "opacity": {
+                      "type": "number"
+                    },
+                    "alphaTest": {
+                      "type": "number"
+                    },
+                    "blendSrc": {
+                      "type": "number"
+                    },
+                    "blendDst": {
+                      "type": "number"
+                    },
+                    "blendEquation": {
+                      "type": "number"
+                    },
+                    "blendSrcAlpha": {
+                      "type": "number"
+                    },
+                    "blendDstAlpha": {
+                      "type": "number"
+                    },
+                    "blendEquationAlpha": {
+                      "type": "number"
+                    },
+                    "blendAlpha": {
+                      "type": "number"
+                    },
+                    "stencilWriteMask": {
+                      "type": "number"
+                    },
+                    "stencilFunc": {
+                      "type": "number"
+                    },
+                    "stencilRef": {
+                      "type": "number"
+                    },
+                    "stencilFuncMask": {
+                      "type": "number"
+                    },
+                    "stencilFail": {
+                      "type": "number"
+                    },
+                    "stencilZFail": {
+                      "type": "number"
+                    },
+                    "stencilZPass": {
+                      "type": "number"
+                    },
+                    "polygonOffsetFactor": {
+                      "type": "number"
+                    },
+                    "polygonOffsetUnits": {
+                      "type": "number"
+                    },
+                    "transparent": {
+                      "type": "boolean"
+                    },
+                    "alphaHash": {
+                      "type": "boolean"
+                    },
+                    "alphaToCoverage": {
+                      "type": "boolean"
+                    },
+                    "depthTest": {
+                      "type": "boolean"
+                    },
+                    "depthWrite": {
+                      "type": "boolean"
+                    },
+                    "stencilWrite": {
+                      "type": "boolean"
+                    },
+                    "clipIntersection": {
+                      "type": "boolean"
+                    },
+                    "clipShadows": {
+                      "type": "boolean"
+                    },
+                    "colorWrite": {
+                      "type": "boolean"
+                    },
+                    "polygonOffset": {
+                      "type": "boolean"
+                    },
+                    "dithering": {
+                      "type": "boolean"
+                    },
+                    "premultipliedAlpha": {
+                      "type": "boolean"
+                    },
+                    "forceSinglePass": {
+                      "type": "boolean"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "toneMapped": {
+                      "type": "boolean"
+                    },
+                    "vertexColors": {
+                      "type": "boolean"
+                    },
+                    "side": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "shadowSide": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blending": {
+                      "enum": [
+                        "none",
+                        "normal",
+                        "additive",
+                        "subtractive",
+                        "multiply",
+                        "custom",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "depthFunc": {
+                      "enum": [
+                        "never",
+                        "always",
+                        "less",
+                        "lessEqual",
+                        "equal",
+                        "greaterEqual",
+                        "greater",
+                        "notEqual",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blendColor": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "lightMapIntensity": {
+                      "type": "number"
+                    },
+                    "aoMapIntensity": {
+                      "type": "number"
+                    },
+                    "emissive": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "emissiveIntensity": {
+                      "type": "number"
+                    },
+                    "bumpScale": {
+                      "type": "number"
+                    },
+                    "normalMapType": {
+                      "enum": [
+                        "tangent",
+                        "object",
+                        0,
+                        1
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "normalScale": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2
+                        }
+                      ]
+                    },
+                    "displacementScale": {
+                      "type": "number"
+                    },
+                    "displacementBias": {
+                      "type": "number"
+                    },
+                    "wireframe": {
+                      "type": "boolean"
+                    },
+                    "wireframeLinewidth": {
+                      "type": "number"
+                    },
+                    "flatShading": {
+                      "type": "boolean"
+                    },
+                    "fog": {
+                      "type": "boolean"
+                    },
+                    "combine": {
+                      "enum": [
+                        "multiply",
+                        "mix",
+                        "add",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "reflectivity": {
+                      "type": "number"
+                    },
+                    "refractionRatio": {
+                      "type": "number"
+                    },
+                    "envMapIntensity": {
+                      "type": "number"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "PhongMaterial",
+                        "MeshPhongMaterial"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "opacity": {
+                      "type": "number"
+                    },
+                    "alphaTest": {
+                      "type": "number"
+                    },
+                    "blendSrc": {
+                      "type": "number"
+                    },
+                    "blendDst": {
+                      "type": "number"
+                    },
+                    "blendEquation": {
+                      "type": "number"
+                    },
+                    "blendSrcAlpha": {
+                      "type": "number"
+                    },
+                    "blendDstAlpha": {
+                      "type": "number"
+                    },
+                    "blendEquationAlpha": {
+                      "type": "number"
+                    },
+                    "blendAlpha": {
+                      "type": "number"
+                    },
+                    "stencilWriteMask": {
+                      "type": "number"
+                    },
+                    "stencilFunc": {
+                      "type": "number"
+                    },
+                    "stencilRef": {
+                      "type": "number"
+                    },
+                    "stencilFuncMask": {
+                      "type": "number"
+                    },
+                    "stencilFail": {
+                      "type": "number"
+                    },
+                    "stencilZFail": {
+                      "type": "number"
+                    },
+                    "stencilZPass": {
+                      "type": "number"
+                    },
+                    "polygonOffsetFactor": {
+                      "type": "number"
+                    },
+                    "polygonOffsetUnits": {
+                      "type": "number"
+                    },
+                    "transparent": {
+                      "type": "boolean"
+                    },
+                    "alphaHash": {
+                      "type": "boolean"
+                    },
+                    "alphaToCoverage": {
+                      "type": "boolean"
+                    },
+                    "depthTest": {
+                      "type": "boolean"
+                    },
+                    "depthWrite": {
+                      "type": "boolean"
+                    },
+                    "stencilWrite": {
+                      "type": "boolean"
+                    },
+                    "clipIntersection": {
+                      "type": "boolean"
+                    },
+                    "clipShadows": {
+                      "type": "boolean"
+                    },
+                    "colorWrite": {
+                      "type": "boolean"
+                    },
+                    "polygonOffset": {
+                      "type": "boolean"
+                    },
+                    "dithering": {
+                      "type": "boolean"
+                    },
+                    "premultipliedAlpha": {
+                      "type": "boolean"
+                    },
+                    "forceSinglePass": {
+                      "type": "boolean"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "toneMapped": {
+                      "type": "boolean"
+                    },
+                    "vertexColors": {
+                      "type": "boolean"
+                    },
+                    "side": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "shadowSide": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blending": {
+                      "enum": [
+                        "none",
+                        "normal",
+                        "additive",
+                        "subtractive",
+                        "multiply",
+                        "custom",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "depthFunc": {
+                      "enum": [
+                        "never",
+                        "always",
+                        "less",
+                        "lessEqual",
+                        "equal",
+                        "greaterEqual",
+                        "greater",
+                        "notEqual",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blendColor": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "lightMapIntensity": {
+                      "type": "number"
+                    },
+                    "aoMapIntensity": {
+                      "type": "number"
+                    },
+                    "emissive": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "emissiveIntensity": {
+                      "type": "number"
+                    },
+                    "bumpScale": {
+                      "type": "number"
+                    },
+                    "normalMapType": {
+                      "enum": [
+                        "tangent",
+                        "object",
+                        0,
+                        1
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "normalScale": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2
+                        }
+                      ]
+                    },
+                    "displacementScale": {
+                      "type": "number"
+                    },
+                    "displacementBias": {
+                      "type": "number"
+                    },
+                    "wireframe": {
+                      "type": "boolean"
+                    },
+                    "wireframeLinewidth": {
+                      "type": "number"
+                    },
+                    "flatShading": {
+                      "type": "boolean"
+                    },
+                    "fog": {
+                      "type": "boolean"
+                    },
+                    "combine": {
+                      "enum": [
+                        "multiply",
+                        "mix",
+                        "add",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "reflectivity": {
+                      "type": "number"
+                    },
+                    "refractionRatio": {
+                      "type": "number"
+                    },
+                    "envMapIntensity": {
+                      "type": "number"
+                    },
+                    "specular": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "shininess": {
+                      "type": "number"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "StandardMaterial",
+                        "MeshStandardMaterial"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "opacity": {
+                      "type": "number"
+                    },
+                    "alphaTest": {
+                      "type": "number"
+                    },
+                    "blendSrc": {
+                      "type": "number"
+                    },
+                    "blendDst": {
+                      "type": "number"
+                    },
+                    "blendEquation": {
+                      "type": "number"
+                    },
+                    "blendSrcAlpha": {
+                      "type": "number"
+                    },
+                    "blendDstAlpha": {
+                      "type": "number"
+                    },
+                    "blendEquationAlpha": {
+                      "type": "number"
+                    },
+                    "blendAlpha": {
+                      "type": "number"
+                    },
+                    "stencilWriteMask": {
+                      "type": "number"
+                    },
+                    "stencilFunc": {
+                      "type": "number"
+                    },
+                    "stencilRef": {
+                      "type": "number"
+                    },
+                    "stencilFuncMask": {
+                      "type": "number"
+                    },
+                    "stencilFail": {
+                      "type": "number"
+                    },
+                    "stencilZFail": {
+                      "type": "number"
+                    },
+                    "stencilZPass": {
+                      "type": "number"
+                    },
+                    "polygonOffsetFactor": {
+                      "type": "number"
+                    },
+                    "polygonOffsetUnits": {
+                      "type": "number"
+                    },
+                    "transparent": {
+                      "type": "boolean"
+                    },
+                    "alphaHash": {
+                      "type": "boolean"
+                    },
+                    "alphaToCoverage": {
+                      "type": "boolean"
+                    },
+                    "depthTest": {
+                      "type": "boolean"
+                    },
+                    "depthWrite": {
+                      "type": "boolean"
+                    },
+                    "stencilWrite": {
+                      "type": "boolean"
+                    },
+                    "clipIntersection": {
+                      "type": "boolean"
+                    },
+                    "clipShadows": {
+                      "type": "boolean"
+                    },
+                    "colorWrite": {
+                      "type": "boolean"
+                    },
+                    "polygonOffset": {
+                      "type": "boolean"
+                    },
+                    "dithering": {
+                      "type": "boolean"
+                    },
+                    "premultipliedAlpha": {
+                      "type": "boolean"
+                    },
+                    "forceSinglePass": {
+                      "type": "boolean"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "toneMapped": {
+                      "type": "boolean"
+                    },
+                    "vertexColors": {
+                      "type": "boolean"
+                    },
+                    "side": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "shadowSide": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blending": {
+                      "enum": [
+                        "none",
+                        "normal",
+                        "additive",
+                        "subtractive",
+                        "multiply",
+                        "custom",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "depthFunc": {
+                      "enum": [
+                        "never",
+                        "always",
+                        "less",
+                        "lessEqual",
+                        "equal",
+                        "greaterEqual",
+                        "greater",
+                        "notEqual",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blendColor": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "lightMapIntensity": {
+                      "type": "number"
+                    },
+                    "aoMapIntensity": {
+                      "type": "number"
+                    },
+                    "emissive": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "emissiveIntensity": {
+                      "type": "number"
+                    },
+                    "bumpScale": {
+                      "type": "number"
+                    },
+                    "normalMapType": {
+                      "enum": [
+                        "tangent",
+                        "object",
+                        0,
+                        1
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "normalScale": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2
+                        }
+                      ]
+                    },
+                    "displacementScale": {
+                      "type": "number"
+                    },
+                    "displacementBias": {
+                      "type": "number"
+                    },
+                    "wireframe": {
+                      "type": "boolean"
+                    },
+                    "wireframeLinewidth": {
+                      "type": "number"
+                    },
+                    "flatShading": {
+                      "type": "boolean"
+                    },
+                    "fog": {
+                      "type": "boolean"
+                    },
+                    "roughness": {
+                      "type": "number"
+                    },
+                    "metalness": {
+                      "type": "number"
+                    },
+                    "envMapIntensity": {
+                      "type": "number"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "PhysicalMaterial",
+                        "MeshPhysicalMaterial"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "opacity": {
+                      "type": "number"
+                    },
+                    "alphaTest": {
+                      "type": "number"
+                    },
+                    "blendSrc": {
+                      "type": "number"
+                    },
+                    "blendDst": {
+                      "type": "number"
+                    },
+                    "blendEquation": {
+                      "type": "number"
+                    },
+                    "blendSrcAlpha": {
+                      "type": "number"
+                    },
+                    "blendDstAlpha": {
+                      "type": "number"
+                    },
+                    "blendEquationAlpha": {
+                      "type": "number"
+                    },
+                    "blendAlpha": {
+                      "type": "number"
+                    },
+                    "stencilWriteMask": {
+                      "type": "number"
+                    },
+                    "stencilFunc": {
+                      "type": "number"
+                    },
+                    "stencilRef": {
+                      "type": "number"
+                    },
+                    "stencilFuncMask": {
+                      "type": "number"
+                    },
+                    "stencilFail": {
+                      "type": "number"
+                    },
+                    "stencilZFail": {
+                      "type": "number"
+                    },
+                    "stencilZPass": {
+                      "type": "number"
+                    },
+                    "polygonOffsetFactor": {
+                      "type": "number"
+                    },
+                    "polygonOffsetUnits": {
+                      "type": "number"
+                    },
+                    "transparent": {
+                      "type": "boolean"
+                    },
+                    "alphaHash": {
+                      "type": "boolean"
+                    },
+                    "alphaToCoverage": {
+                      "type": "boolean"
+                    },
+                    "depthTest": {
+                      "type": "boolean"
+                    },
+                    "depthWrite": {
+                      "type": "boolean"
+                    },
+                    "stencilWrite": {
+                      "type": "boolean"
+                    },
+                    "clipIntersection": {
+                      "type": "boolean"
+                    },
+                    "clipShadows": {
+                      "type": "boolean"
+                    },
+                    "colorWrite": {
+                      "type": "boolean"
+                    },
+                    "polygonOffset": {
+                      "type": "boolean"
+                    },
+                    "dithering": {
+                      "type": "boolean"
+                    },
+                    "premultipliedAlpha": {
+                      "type": "boolean"
+                    },
+                    "forceSinglePass": {
+                      "type": "boolean"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "toneMapped": {
+                      "type": "boolean"
+                    },
+                    "vertexColors": {
+                      "type": "boolean"
+                    },
+                    "side": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "shadowSide": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blending": {
+                      "enum": [
+                        "none",
+                        "normal",
+                        "additive",
+                        "subtractive",
+                        "multiply",
+                        "custom",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "depthFunc": {
+                      "enum": [
+                        "never",
+                        "always",
+                        "less",
+                        "lessEqual",
+                        "equal",
+                        "greaterEqual",
+                        "greater",
+                        "notEqual",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blendColor": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "lightMapIntensity": {
+                      "type": "number"
+                    },
+                    "aoMapIntensity": {
+                      "type": "number"
+                    },
+                    "emissive": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "emissiveIntensity": {
+                      "type": "number"
+                    },
+                    "bumpScale": {
+                      "type": "number"
+                    },
+                    "normalMapType": {
+                      "enum": [
+                        "tangent",
+                        "object",
+                        0,
+                        1
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "normalScale": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2
+                        }
+                      ]
+                    },
+                    "displacementScale": {
+                      "type": "number"
+                    },
+                    "displacementBias": {
+                      "type": "number"
+                    },
+                    "wireframe": {
+                      "type": "boolean"
+                    },
+                    "wireframeLinewidth": {
+                      "type": "number"
+                    },
+                    "flatShading": {
+                      "type": "boolean"
+                    },
+                    "fog": {
+                      "type": "boolean"
+                    },
+                    "roughness": {
+                      "type": "number"
+                    },
+                    "metalness": {
+                      "type": "number"
+                    },
+                    "envMapIntensity": {
+                      "type": "number"
+                    },
+                    "anisotropy": {
+                      "type": "number"
+                    },
+                    "anisotropyRotation": {
+                      "type": "number"
+                    },
+                    "clearcoat": {
+                      "type": "number"
+                    },
+                    "clearcoatRoughness": {
+                      "type": "number"
+                    },
+                    "dispersion": {
+                      "type": "number"
+                    },
+                    "ior": {
+                      "type": "number"
+                    },
+                    "iridescence": {
+                      "type": "number"
+                    },
+                    "iridescenceIOR": {
+                      "type": "number"
+                    },
+                    "reflectivity": {
+                      "type": "number"
+                    },
+                    "retroreflectivity": {
+                      "type": "number"
+                    },
+                    "sheen": {
+                      "type": "number"
+                    },
+                    "sheenRoughness": {
+                      "type": "number"
+                    },
+                    "specularIntensity": {
+                      "type": "number"
+                    },
+                    "thickness": {
+                      "type": "number"
+                    },
+                    "transmission": {
+                      "type": "number"
+                    },
+                    "attenuationDistance": {
+                      "type": "number"
+                    },
+                    "sheenColor": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "attenuationColor": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "specularColor": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "clearcoatNormalScale": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "ToonMaterial",
+                        "MeshToonMaterial"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "opacity": {
+                      "type": "number"
+                    },
+                    "alphaTest": {
+                      "type": "number"
+                    },
+                    "blendSrc": {
+                      "type": "number"
+                    },
+                    "blendDst": {
+                      "type": "number"
+                    },
+                    "blendEquation": {
+                      "type": "number"
+                    },
+                    "blendSrcAlpha": {
+                      "type": "number"
+                    },
+                    "blendDstAlpha": {
+                      "type": "number"
+                    },
+                    "blendEquationAlpha": {
+                      "type": "number"
+                    },
+                    "blendAlpha": {
+                      "type": "number"
+                    },
+                    "stencilWriteMask": {
+                      "type": "number"
+                    },
+                    "stencilFunc": {
+                      "type": "number"
+                    },
+                    "stencilRef": {
+                      "type": "number"
+                    },
+                    "stencilFuncMask": {
+                      "type": "number"
+                    },
+                    "stencilFail": {
+                      "type": "number"
+                    },
+                    "stencilZFail": {
+                      "type": "number"
+                    },
+                    "stencilZPass": {
+                      "type": "number"
+                    },
+                    "polygonOffsetFactor": {
+                      "type": "number"
+                    },
+                    "polygonOffsetUnits": {
+                      "type": "number"
+                    },
+                    "transparent": {
+                      "type": "boolean"
+                    },
+                    "alphaHash": {
+                      "type": "boolean"
+                    },
+                    "alphaToCoverage": {
+                      "type": "boolean"
+                    },
+                    "depthTest": {
+                      "type": "boolean"
+                    },
+                    "depthWrite": {
+                      "type": "boolean"
+                    },
+                    "stencilWrite": {
+                      "type": "boolean"
+                    },
+                    "clipIntersection": {
+                      "type": "boolean"
+                    },
+                    "clipShadows": {
+                      "type": "boolean"
+                    },
+                    "colorWrite": {
+                      "type": "boolean"
+                    },
+                    "polygonOffset": {
+                      "type": "boolean"
+                    },
+                    "dithering": {
+                      "type": "boolean"
+                    },
+                    "premultipliedAlpha": {
+                      "type": "boolean"
+                    },
+                    "forceSinglePass": {
+                      "type": "boolean"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "toneMapped": {
+                      "type": "boolean"
+                    },
+                    "vertexColors": {
+                      "type": "boolean"
+                    },
+                    "side": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "shadowSide": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blending": {
+                      "enum": [
+                        "none",
+                        "normal",
+                        "additive",
+                        "subtractive",
+                        "multiply",
+                        "custom",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "depthFunc": {
+                      "enum": [
+                        "never",
+                        "always",
+                        "less",
+                        "lessEqual",
+                        "equal",
+                        "greaterEqual",
+                        "greater",
+                        "notEqual",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blendColor": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "lightMapIntensity": {
+                      "type": "number"
+                    },
+                    "aoMapIntensity": {
+                      "type": "number"
+                    },
+                    "emissive": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "emissiveIntensity": {
+                      "type": "number"
+                    },
+                    "bumpScale": {
+                      "type": "number"
+                    },
+                    "normalMapType": {
+                      "enum": [
+                        "tangent",
+                        "object",
+                        0,
+                        1
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "normalScale": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2
+                        }
+                      ]
+                    },
+                    "displacementScale": {
+                      "type": "number"
+                    },
+                    "displacementBias": {
+                      "type": "number"
+                    },
+                    "wireframe": {
+                      "type": "boolean"
+                    },
+                    "wireframeLinewidth": {
+                      "type": "number"
+                    },
+                    "fog": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "NormalMaterial",
+                        "MeshNormalMaterial"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "opacity": {
+                      "type": "number"
+                    },
+                    "alphaTest": {
+                      "type": "number"
+                    },
+                    "blendSrc": {
+                      "type": "number"
+                    },
+                    "blendDst": {
+                      "type": "number"
+                    },
+                    "blendEquation": {
+                      "type": "number"
+                    },
+                    "blendSrcAlpha": {
+                      "type": "number"
+                    },
+                    "blendDstAlpha": {
+                      "type": "number"
+                    },
+                    "blendEquationAlpha": {
+                      "type": "number"
+                    },
+                    "blendAlpha": {
+                      "type": "number"
+                    },
+                    "stencilWriteMask": {
+                      "type": "number"
+                    },
+                    "stencilFunc": {
+                      "type": "number"
+                    },
+                    "stencilRef": {
+                      "type": "number"
+                    },
+                    "stencilFuncMask": {
+                      "type": "number"
+                    },
+                    "stencilFail": {
+                      "type": "number"
+                    },
+                    "stencilZFail": {
+                      "type": "number"
+                    },
+                    "stencilZPass": {
+                      "type": "number"
+                    },
+                    "polygonOffsetFactor": {
+                      "type": "number"
+                    },
+                    "polygonOffsetUnits": {
+                      "type": "number"
+                    },
+                    "transparent": {
+                      "type": "boolean"
+                    },
+                    "alphaHash": {
+                      "type": "boolean"
+                    },
+                    "alphaToCoverage": {
+                      "type": "boolean"
+                    },
+                    "depthTest": {
+                      "type": "boolean"
+                    },
+                    "depthWrite": {
+                      "type": "boolean"
+                    },
+                    "stencilWrite": {
+                      "type": "boolean"
+                    },
+                    "clipIntersection": {
+                      "type": "boolean"
+                    },
+                    "clipShadows": {
+                      "type": "boolean"
+                    },
+                    "colorWrite": {
+                      "type": "boolean"
+                    },
+                    "polygonOffset": {
+                      "type": "boolean"
+                    },
+                    "dithering": {
+                      "type": "boolean"
+                    },
+                    "premultipliedAlpha": {
+                      "type": "boolean"
+                    },
+                    "forceSinglePass": {
+                      "type": "boolean"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "toneMapped": {
+                      "type": "boolean"
+                    },
+                    "vertexColors": {
+                      "type": "boolean"
+                    },
+                    "side": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "shadowSide": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blending": {
+                      "enum": [
+                        "none",
+                        "normal",
+                        "additive",
+                        "subtractive",
+                        "multiply",
+                        "custom",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "depthFunc": {
+                      "enum": [
+                        "never",
+                        "always",
+                        "less",
+                        "lessEqual",
+                        "equal",
+                        "greaterEqual",
+                        "greater",
+                        "notEqual",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blendColor": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "bumpScale": {
+                      "type": "number"
+                    },
+                    "normalMapType": {
+                      "enum": [
+                        "tangent",
+                        "object",
+                        0,
+                        1
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "normalScale": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2
+                        }
+                      ]
+                    },
+                    "displacementScale": {
+                      "type": "number"
+                    },
+                    "displacementBias": {
+                      "type": "number"
+                    },
+                    "wireframe": {
+                      "type": "boolean"
+                    },
+                    "wireframeLinewidth": {
+                      "type": "number"
+                    },
+                    "flatShading": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "MatcapMaterial",
+                        "MeshMatcapMaterial"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "opacity": {
+                      "type": "number"
+                    },
+                    "alphaTest": {
+                      "type": "number"
+                    },
+                    "blendSrc": {
+                      "type": "number"
+                    },
+                    "blendDst": {
+                      "type": "number"
+                    },
+                    "blendEquation": {
+                      "type": "number"
+                    },
+                    "blendSrcAlpha": {
+                      "type": "number"
+                    },
+                    "blendDstAlpha": {
+                      "type": "number"
+                    },
+                    "blendEquationAlpha": {
+                      "type": "number"
+                    },
+                    "blendAlpha": {
+                      "type": "number"
+                    },
+                    "stencilWriteMask": {
+                      "type": "number"
+                    },
+                    "stencilFunc": {
+                      "type": "number"
+                    },
+                    "stencilRef": {
+                      "type": "number"
+                    },
+                    "stencilFuncMask": {
+                      "type": "number"
+                    },
+                    "stencilFail": {
+                      "type": "number"
+                    },
+                    "stencilZFail": {
+                      "type": "number"
+                    },
+                    "stencilZPass": {
+                      "type": "number"
+                    },
+                    "polygonOffsetFactor": {
+                      "type": "number"
+                    },
+                    "polygonOffsetUnits": {
+                      "type": "number"
+                    },
+                    "transparent": {
+                      "type": "boolean"
+                    },
+                    "alphaHash": {
+                      "type": "boolean"
+                    },
+                    "alphaToCoverage": {
+                      "type": "boolean"
+                    },
+                    "depthTest": {
+                      "type": "boolean"
+                    },
+                    "depthWrite": {
+                      "type": "boolean"
+                    },
+                    "stencilWrite": {
+                      "type": "boolean"
+                    },
+                    "clipIntersection": {
+                      "type": "boolean"
+                    },
+                    "clipShadows": {
+                      "type": "boolean"
+                    },
+                    "colorWrite": {
+                      "type": "boolean"
+                    },
+                    "polygonOffset": {
+                      "type": "boolean"
+                    },
+                    "dithering": {
+                      "type": "boolean"
+                    },
+                    "premultipliedAlpha": {
+                      "type": "boolean"
+                    },
+                    "forceSinglePass": {
+                      "type": "boolean"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "toneMapped": {
+                      "type": "boolean"
+                    },
+                    "vertexColors": {
+                      "type": "boolean"
+                    },
+                    "side": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "shadowSide": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blending": {
+                      "enum": [
+                        "none",
+                        "normal",
+                        "additive",
+                        "subtractive",
+                        "multiply",
+                        "custom",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "depthFunc": {
+                      "enum": [
+                        "never",
+                        "always",
+                        "less",
+                        "lessEqual",
+                        "equal",
+                        "greaterEqual",
+                        "greater",
+                        "notEqual",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blendColor": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "bumpScale": {
+                      "type": "number"
+                    },
+                    "normalMapType": {
+                      "enum": [
+                        "tangent",
+                        "object",
+                        0,
+                        1
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "normalScale": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2
+                        }
+                      ]
+                    },
+                    "displacementScale": {
+                      "type": "number"
+                    },
+                    "displacementBias": {
+                      "type": "number"
+                    },
+                    "wireframe": {
+                      "type": "boolean"
+                    },
+                    "wireframeLinewidth": {
+                      "type": "number"
+                    },
+                    "flatShading": {
+                      "type": "boolean"
+                    },
+                    "fog": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "DepthMaterial",
+                        "MeshDepthMaterial"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "opacity": {
+                      "type": "number"
+                    },
+                    "alphaTest": {
+                      "type": "number"
+                    },
+                    "blendSrc": {
+                      "type": "number"
+                    },
+                    "blendDst": {
+                      "type": "number"
+                    },
+                    "blendEquation": {
+                      "type": "number"
+                    },
+                    "blendSrcAlpha": {
+                      "type": "number"
+                    },
+                    "blendDstAlpha": {
+                      "type": "number"
+                    },
+                    "blendEquationAlpha": {
+                      "type": "number"
+                    },
+                    "blendAlpha": {
+                      "type": "number"
+                    },
+                    "stencilWriteMask": {
+                      "type": "number"
+                    },
+                    "stencilFunc": {
+                      "type": "number"
+                    },
+                    "stencilRef": {
+                      "type": "number"
+                    },
+                    "stencilFuncMask": {
+                      "type": "number"
+                    },
+                    "stencilFail": {
+                      "type": "number"
+                    },
+                    "stencilZFail": {
+                      "type": "number"
+                    },
+                    "stencilZPass": {
+                      "type": "number"
+                    },
+                    "polygonOffsetFactor": {
+                      "type": "number"
+                    },
+                    "polygonOffsetUnits": {
+                      "type": "number"
+                    },
+                    "transparent": {
+                      "type": "boolean"
+                    },
+                    "alphaHash": {
+                      "type": "boolean"
+                    },
+                    "alphaToCoverage": {
+                      "type": "boolean"
+                    },
+                    "depthTest": {
+                      "type": "boolean"
+                    },
+                    "depthWrite": {
+                      "type": "boolean"
+                    },
+                    "stencilWrite": {
+                      "type": "boolean"
+                    },
+                    "clipIntersection": {
+                      "type": "boolean"
+                    },
+                    "clipShadows": {
+                      "type": "boolean"
+                    },
+                    "colorWrite": {
+                      "type": "boolean"
+                    },
+                    "polygonOffset": {
+                      "type": "boolean"
+                    },
+                    "dithering": {
+                      "type": "boolean"
+                    },
+                    "premultipliedAlpha": {
+                      "type": "boolean"
+                    },
+                    "forceSinglePass": {
+                      "type": "boolean"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "toneMapped": {
+                      "type": "boolean"
+                    },
+                    "vertexColors": {
+                      "type": "boolean"
+                    },
+                    "side": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "shadowSide": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blending": {
+                      "enum": [
+                        "none",
+                        "normal",
+                        "additive",
+                        "subtractive",
+                        "multiply",
+                        "custom",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "depthFunc": {
+                      "enum": [
+                        "never",
+                        "always",
+                        "less",
+                        "lessEqual",
+                        "equal",
+                        "greaterEqual",
+                        "greater",
+                        "notEqual",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blendColor": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "depthPacking": {
+                      "enum": [
+                        "basic",
+                        "rgba",
+                        "rgb",
+                        "rg",
+                        3200,
+                        3201,
+                        3202,
+                        3203
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "displacementScale": {
+                      "type": "number"
+                    },
+                    "displacementBias": {
+                      "type": "number"
+                    },
+                    "wireframe": {
+                      "type": "boolean"
+                    },
+                    "wireframeLinewidth": {
+                      "type": "number"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "DistanceMaterial",
+                        "MeshDistanceMaterial"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "opacity": {
+                      "type": "number"
+                    },
+                    "alphaTest": {
+                      "type": "number"
+                    },
+                    "blendSrc": {
+                      "type": "number"
+                    },
+                    "blendDst": {
+                      "type": "number"
+                    },
+                    "blendEquation": {
+                      "type": "number"
+                    },
+                    "blendSrcAlpha": {
+                      "type": "number"
+                    },
+                    "blendDstAlpha": {
+                      "type": "number"
+                    },
+                    "blendEquationAlpha": {
+                      "type": "number"
+                    },
+                    "blendAlpha": {
+                      "type": "number"
+                    },
+                    "stencilWriteMask": {
+                      "type": "number"
+                    },
+                    "stencilFunc": {
+                      "type": "number"
+                    },
+                    "stencilRef": {
+                      "type": "number"
+                    },
+                    "stencilFuncMask": {
+                      "type": "number"
+                    },
+                    "stencilFail": {
+                      "type": "number"
+                    },
+                    "stencilZFail": {
+                      "type": "number"
+                    },
+                    "stencilZPass": {
+                      "type": "number"
+                    },
+                    "polygonOffsetFactor": {
+                      "type": "number"
+                    },
+                    "polygonOffsetUnits": {
+                      "type": "number"
+                    },
+                    "transparent": {
+                      "type": "boolean"
+                    },
+                    "alphaHash": {
+                      "type": "boolean"
+                    },
+                    "alphaToCoverage": {
+                      "type": "boolean"
+                    },
+                    "depthTest": {
+                      "type": "boolean"
+                    },
+                    "depthWrite": {
+                      "type": "boolean"
+                    },
+                    "stencilWrite": {
+                      "type": "boolean"
+                    },
+                    "clipIntersection": {
+                      "type": "boolean"
+                    },
+                    "clipShadows": {
+                      "type": "boolean"
+                    },
+                    "colorWrite": {
+                      "type": "boolean"
+                    },
+                    "polygonOffset": {
+                      "type": "boolean"
+                    },
+                    "dithering": {
+                      "type": "boolean"
+                    },
+                    "premultipliedAlpha": {
+                      "type": "boolean"
+                    },
+                    "forceSinglePass": {
+                      "type": "boolean"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "toneMapped": {
+                      "type": "boolean"
+                    },
+                    "vertexColors": {
+                      "type": "boolean"
+                    },
+                    "side": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "shadowSide": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blending": {
+                      "enum": [
+                        "none",
+                        "normal",
+                        "additive",
+                        "subtractive",
+                        "multiply",
+                        "custom",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "depthFunc": {
+                      "enum": [
+                        "never",
+                        "always",
+                        "less",
+                        "lessEqual",
+                        "equal",
+                        "greaterEqual",
+                        "greater",
+                        "notEqual",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blendColor": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "displacementScale": {
+                      "type": "number"
+                    },
+                    "displacementBias": {
+                      "type": "number"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "ShadowMaterial"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": true,
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "opacity": {
+                      "type": "number"
+                    },
+                    "alphaTest": {
+                      "type": "number"
+                    },
+                    "blendSrc": {
+                      "type": "number"
+                    },
+                    "blendDst": {
+                      "type": "number"
+                    },
+                    "blendEquation": {
+                      "type": "number"
+                    },
+                    "blendSrcAlpha": {
+                      "type": "number"
+                    },
+                    "blendDstAlpha": {
+                      "type": "number"
+                    },
+                    "blendEquationAlpha": {
+                      "type": "number"
+                    },
+                    "blendAlpha": {
+                      "type": "number"
+                    },
+                    "stencilWriteMask": {
+                      "type": "number"
+                    },
+                    "stencilFunc": {
+                      "type": "number"
+                    },
+                    "stencilRef": {
+                      "type": "number"
+                    },
+                    "stencilFuncMask": {
+                      "type": "number"
+                    },
+                    "stencilFail": {
+                      "type": "number"
+                    },
+                    "stencilZFail": {
+                      "type": "number"
+                    },
+                    "stencilZPass": {
+                      "type": "number"
+                    },
+                    "polygonOffsetFactor": {
+                      "type": "number"
+                    },
+                    "polygonOffsetUnits": {
+                      "type": "number"
+                    },
+                    "transparent": {
+                      "type": "boolean"
+                    },
+                    "alphaHash": {
+                      "type": "boolean"
+                    },
+                    "alphaToCoverage": {
+                      "type": "boolean"
+                    },
+                    "depthTest": {
+                      "type": "boolean"
+                    },
+                    "depthWrite": {
+                      "type": "boolean"
+                    },
+                    "stencilWrite": {
+                      "type": "boolean"
+                    },
+                    "clipIntersection": {
+                      "type": "boolean"
+                    },
+                    "clipShadows": {
+                      "type": "boolean"
+                    },
+                    "colorWrite": {
+                      "type": "boolean"
+                    },
+                    "polygonOffset": {
+                      "type": "boolean"
+                    },
+                    "dithering": {
+                      "type": "boolean"
+                    },
+                    "premultipliedAlpha": {
+                      "type": "boolean"
+                    },
+                    "forceSinglePass": {
+                      "type": "boolean"
+                    },
+                    "visible": {
+                      "type": "boolean"
+                    },
+                    "toneMapped": {
+                      "type": "boolean"
+                    },
+                    "vertexColors": {
+                      "type": "boolean"
+                    },
+                    "side": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "shadowSide": {
+                      "enum": [
+                        "front",
+                        "back",
+                        "double",
+                        0,
+                        1,
+                        2
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blending": {
+                      "enum": [
+                        "none",
+                        "normal",
+                        "additive",
+                        "subtractive",
+                        "multiply",
+                        "custom",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "depthFunc": {
+                      "enum": [
+                        "never",
+                        "always",
+                        "less",
+                        "lessEqual",
+                        "equal",
+                        "greaterEqual",
+                        "greater",
+                        "notEqual",
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7
+                      ],
+                      "description": "name or three.js constant"
+                    },
+                    "blendColor": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "color": {
+                      "$ref": "#/$defs/color"
+                    },
+                    "fog": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            ]
+          }
+        },
+        "shadow": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "type": {
+              "enum": [
+                "basic",
+                "pcf",
+                "vsm"
+              ]
+            },
+            "mapSize": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "bias": {
+              "type": "number"
+            },
+            "normalBias": {
+              "type": "number"
+            },
+            "radius": {
+              "type": "number",
+              "minimum": 0
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "receivers": {
+              "enum": [
+                "layers",
+                "ground",
+                "none"
+              ]
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "color": {
+      "description": "a color three.js understands: #rgb, #rrggbb, rgb(), hsl(), a CSS color name or a 0xRRGGBB number",
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(rgb|hsl)a?\\(.*\\)$"
+        },
+        {
+          "enum": [
+            "aliceblue",
+            "antiquewhite",
+            "aqua",
+            "aquamarine",
+            "azure",
+            "beige",
+            "bisque",
+            "black",
+            "blanchedalmond",
+            "blue",
+            "blueviolet",
+            "brown",
+            "burlywood",
+            "cadetblue",
+            "chartreuse",
+            "chocolate",
+            "coral",
+            "cornflowerblue",
+            "cornsilk",
+            "crimson",
+            "cyan",
+            "darkblue",
+            "darkcyan",
+            "darkgoldenrod",
+            "darkgray",
+            "darkgreen",
+            "darkgrey",
+            "darkkhaki",
+            "darkmagenta",
+            "darkolivegreen",
+            "darkorange",
+            "darkorchid",
+            "darkred",
+            "darksalmon",
+            "darkseagreen",
+            "darkslateblue",
+            "darkslategray",
+            "darkslategrey",
+            "darkturquoise",
+            "darkviolet",
+            "deeppink",
+            "deepskyblue",
+            "dimgray",
+            "dimgrey",
+            "dodgerblue",
+            "firebrick",
+            "floralwhite",
+            "forestgreen",
+            "fuchsia",
+            "gainsboro",
+            "ghostwhite",
+            "gold",
+            "goldenrod",
+            "gray",
+            "green",
+            "greenyellow",
+            "grey",
+            "honeydew",
+            "hotpink",
+            "indianred",
+            "indigo",
+            "ivory",
+            "khaki",
+            "lavender",
+            "lavenderblush",
+            "lawngreen",
+            "lemonchiffon",
+            "lightblue",
+            "lightcoral",
+            "lightcyan",
+            "lightgoldenrodyellow",
+            "lightgray",
+            "lightgreen",
+            "lightgrey",
+            "lightpink",
+            "lightsalmon",
+            "lightseagreen",
+            "lightskyblue",
+            "lightslategray",
+            "lightslategrey",
+            "lightsteelblue",
+            "lightyellow",
+            "lime",
+            "limegreen",
+            "linen",
+            "magenta",
+            "maroon",
+            "mediumaquamarine",
+            "mediumblue",
+            "mediumorchid",
+            "mediumpurple",
+            "mediumseagreen",
+            "mediumslateblue",
+            "mediumspringgreen",
+            "mediumturquoise",
+            "mediumvioletred",
+            "midnightblue",
+            "mintcream",
+            "mistyrose",
+            "moccasin",
+            "navajowhite",
+            "navy",
+            "oldlace",
+            "olive",
+            "olivedrab",
+            "orange",
+            "orangered",
+            "orchid",
+            "palegoldenrod",
+            "palegreen",
+            "paleturquoise",
+            "palevioletred",
+            "papayawhip",
+            "peachpuff",
+            "peru",
+            "pink",
+            "plum",
+            "powderblue",
+            "purple",
+            "rebeccapurple",
+            "red",
+            "rosybrown",
+            "royalblue",
+            "saddlebrown",
+            "salmon",
+            "sandybrown",
+            "seagreen",
+            "seashell",
+            "sienna",
+            "silver",
+            "skyblue",
+            "slateblue",
+            "slategray",
+            "slategrey",
+            "snow",
+            "springgreen",
+            "steelblue",
+            "tan",
+            "teal",
+            "thistle",
+            "tomato",
+            "turquoise",
+            "violet",
+            "wheat",
+            "white",
+            "whitesmoke",
+            "yellow",
+            "yellowgreen"
+          ]
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16777215
+        }
+      ]
+    },
+    "layoutOptions": {
+      "type": "object",
+      "properties": {
+        "engine": {
+          "type": "string"
+        },
+        "direction": {
+          "enum": [
+            "DOWN",
+            "RIGHT",
+            "UP",
+            "LEFT",
+            "down",
+            "right",
+            "up",
+            "left"
+          ]
+        },
+        "routing": {
+          "enum": [
+            "orthogonal",
+            "straight",
+            "polyline"
+          ]
+        },
+        "strategy": {
+          "enum": [
+            "independent",
+            "joint"
+          ]
+        },
+        "nodeGap": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rankGap": {
+          "type": "number",
+          "minimum": 0
+        },
+        "edgeGap": {
+          "type": "number",
+          "minimum": 0
+        },
+        "padding": {
+          "type": "number",
+          "minimum": 0
+        },
+        "layerGap": {
+          "type": "number",
+          "minimum": 0
+        },
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

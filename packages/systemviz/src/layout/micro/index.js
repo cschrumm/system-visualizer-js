@@ -13,6 +13,8 @@ const ITEM_H = 18;
 const ITEM_W = 72;
 const PAD = 8;
 const HEADER = 18;
+/** Most items drawn when no `capacity` is set; the rest are counted in `meta`. */
+const MAX_VISIBLE = 12;
 
 /**
  * Normalize an item list (`['a', 'b']` or `[{ id, label }]`).
@@ -27,13 +29,15 @@ export function normalizeItems(items) {
 }
 
 /**
- * Stack: frames stacked bottom-up. Height is fixed by `capacity` (default 6
- * visible frames) so push/pop do not trigger a full relayout.
+ * Stack: frames stacked bottom-up. `capacity` is optional: when set, the height
+ * is fixed at that many frames, so push/pop never change the node size; when
+ * not set, the stack grows with its frames (up to 12 drawn, the rest counted
+ * in `meta.hidden`).
  * @type {MicroLayout}
  */
 export const stackMicroLayout = (node) => {
   const items = normalizeItems(node.items);
-  const visible = Math.max(1, node.capacity ?? Math.max(6, items.length));
+  const visible = node.capacity ? node.capacity : Math.max(1, Math.min(MAX_VISIBLE, items.length));
   const width = node.width ?? Math.max(ITEM_W + PAD * 2, 96);
   const height = node.height ?? HEADER + PAD + visible * (ITEM_H + 2) + PAD;
   /** @type {PositionedItem[]} */
@@ -58,14 +62,17 @@ export const stackMicroLayout = (node) => {
 };
 
 /**
- * Queue: horizontal slots, the head of the queue on the exit side. Empty
- * capacity slots are rendered as ghosts so depth is visible.
+ * Queue: horizontal slots, the head of the queue on the exit side. `capacity`
+ * is optional: when set, the empty slots up to it are drawn as ghosts so the
+ * free room is visible (and `enqueue` overflows past it); when not set, the
+ * queue is unbounded and draws one slot per item (up to 12, the rest counted
+ * in `meta.overflow`), or a single ghost slot when empty.
  * @type {MicroLayout}
  */
 export const queueMicroLayout = (node) => {
   const items = normalizeItems(node.items);
   const capacity = node.capacity ?? 0;
-  const slots = Math.max(1, Math.min(12, capacity > 0 ? capacity : Math.max(5, items.length)));
+  const slots = Math.max(1, Math.min(MAX_VISIBLE, capacity > 0 ? capacity : items.length));
   const slotW = 14;
   const width = node.width ?? Math.max(96, PAD * 2 + slots * (slotW + 3));
   const height = node.height ?? HEADER + 36;

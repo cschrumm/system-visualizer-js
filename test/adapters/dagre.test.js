@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dagreLayout, registerDagre } from '../src/index.js';
+import { dagreLayout, registerDagre } from '@systemviz/layout-dagre';
 import { createSystemViz, createRegistry, resolveLayoutOptions } from 'systemviz';
 
 describe('@systemviz/layout-dagre', () => {

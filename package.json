@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "lint": "eslint .",
     "typecheck": "pnpm -r --filter './packages/*' run typecheck",
+    "schema": "node scripts/write-schema.mjs",
     "check": "pnpm run lint && pnpm run test && pnpm run build && pnpm run typecheck && pnpm run check:pkg && pnpm run check:licenses && pnpm run size",
     "check:pkg": "pnpm -r --filter './packages/*' run check:pkg",
     "check:licenses": "node scripts/check-licenses.mjs",

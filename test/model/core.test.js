@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeModel, validateModel, SystemGraph, ModelError } from '../src/index.js';
+import { normalizeModel, validateModel, SystemGraph, ModelError } from 'systemviz';
 
 const demo = {
   layers: [{ id: 'edge', z: 0 }, { id: 'services', z: 1 }, { id: 'data', z: 2 }],

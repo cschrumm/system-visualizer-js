@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { luminance } from '../util/color.js';
-import { defaultColorizeNode } from '../traffic/engine.js';
+import { labelTextColor } from '../util/color.js';
+import { defaultColorizeNode } from '../theme.js';
 import { boundsInfo } from '../layout/scene.js';
 
 /** @typedef {import('../viz.js').RendererInstance} RendererInstance */
@@ -181,7 +181,7 @@ function renderBody(scene, theme, opts, colorOf) {
   for (const n of scene.nodes) {
     const p = project(n);
     const color = colorOf ? colorOf(n) : n.style.color;
-    const textColor = luminance(color) > 0.55 ? '#0f172a' : '#ffffff';
+    const textColor = labelTextColor(color);
     const hasItems = items.has(n.kind) && (n.items?.length ?? 0) > 0;
     let body = `<path class="sv-shape" d="${shapePath(n)}" fill="${color}" fill-opacity="${n.style.opacity ?? 1}" stroke="${n.style.stroke ?? 'rgba(0,0,0,0.25)'}"${n.style.dash ? ' stroke-dasharray="4 3"' : ''}/>`;
     if (n.longRunning) body += `<ellipse class="sv-pulse" cx="0" cy="0" rx="${f(n.width / 2 + 6)}" ry="${f(n.height / 2 + 6)}" fill="none" stroke="${color}" stroke-opacity="0.5" stroke-width="2"/>`;

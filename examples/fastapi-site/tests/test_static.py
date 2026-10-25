@@ -12,6 +12,10 @@ def test_index_served_and_references_bundle(client):
     assert f"/vendor/systemviz/{BUNDLE_NAME}" in r.text
     assert "/static/app.js" in r.text
     assert client.get("/static/app.js").status_code == 200
+    # app.js imports the other frontend modules
+    for module in ("common", "transport", "inspector", "editor", "sidebar"):
+        assert f"./{module}.js" in client.get("/static/app.js").text
+        assert client.get(f"/static/{module}.js").status_code == 200
     assert client.get("/static/styles.css").status_code == 200
 
 
@@ -44,3 +48,34 @@ def test_missing_dist_gives_a_helpful_404(monkeypatch):
         h = c.get("/api/health").json()
         assert h["dist"] is False and h["hint"]
         assert c.get("/").status_code == 200
+
+
+def test_upload_controls_and_samples(client):
+    html = client.get("/").text
+    for element_id in ('id="upload"', 'id="sample"', 'id="validate"', 'id="dslErrors"'):
+        assert element_id in html
+    for name in ("advanced-orthogonal.json", "orthogonal.sv", "invalid.json"):
+        assert name in html
+        assert client.get(f"/static/samples/{name}").status_code == 200
+    sample = client.get("/static/samples/advanced-orthogonal.json").json()
+    assert any(n.get("orthogonal") for n in sample["nodes"])
+
+
+def test_samples_match_the_schema(client):
+    jsonschema = pytest.importorskip("jsonschema")
+    if not (dist_dir() / "schema.json").is_file():
+        pytest.skip("library not built")
+    import json
+
+    schema = json.loads((dist_dir() / "schema.json").read_text())
+    good = client.get("/static/samples/advanced-orthogonal.json").json()
+    jsonschema.validate(good, schema)
+    bad = client.get("/static/samples/invalid.json").json()
+    assert list(jsonschema.Draft202012Validator(schema).iter_errors(bad))
+
+
+def test_expandable_sidebar_and_paste_editor(client):
+    html = client.get("/").text
+    for element_id in ('id="expandSidebar"', 'id="sidebarResizer"', 'id="dsl"', 'id="clear"', "placeholder="):
+        assert element_id in html
+    assert "--sidebar-w" in client.get("/static/styles.css").text

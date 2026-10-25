@@ -20,8 +20,8 @@ export const stackPrimitive = {
   width: 96,
   height: 150,
   depth: 24,
-  defaults: { capacity: 6 },
-  schema: { items: { type: 'array' }, capacity: { type: 'integer', description: 'visible frames' } },
+  defaults: {},
+  schema: { items: { type: 'array' }, capacity: { type: 'integer', description: 'optional: fixed number of frame slots' } },
   layout: stackMicroLayout,
   ops: {
     /** Push a frame. */
@@ -56,7 +56,7 @@ export const queuePrimitive = {
   height: 54,
   depth: 20,
   defaults: {},
-  schema: { items: { type: 'array' }, capacity: { type: 'integer' }, deadLetter: { type: 'string', description: 'node id receiving overflow' } },
+  schema: { items: { type: 'array' }, capacity: { type: 'integer', description: 'optional: bound; enqueue past it overflows' }, deadLetter: { type: 'string', description: 'node id receiving overflow' } },
   layout: queueMicroLayout,
   ops: {
     /** Append an item; reports overflow instead of growing past capacity. */

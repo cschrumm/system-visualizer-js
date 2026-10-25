@@ -31,6 +31,7 @@ import { validateModel, ModelError } from './schema.js';
  * @property {number} [capacity]
  * @property {any[]} [items]
  * @property {boolean} [longRunning]
+ * @property {boolean} [orthogonal]  queues and stacks: stand upright on the layer plane in the 3D perspective view
  * @property {PortModel[]} [ports]
  * @property {string} [material]  name of a material in `advanced.materials`
  * @property {Record<string, any>} [style]

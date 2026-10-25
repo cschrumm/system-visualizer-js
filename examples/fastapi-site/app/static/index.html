@@ -11,7 +11,10 @@
     <div id="banner" class="banner" hidden></div>
     <aside class="sidebar">
       <header>
-        <h1>systemviz</h1>
+        <div class="row header-row">
+          <h1>systemviz</h1>
+          <button id="expandSidebar" title="Widen the side panel (drag its right edge to resize)" aria-pressed="false">Expand ⇥</button>
+        </div>
         <p class="muted">Order-processing platform · live traffic from FastAPI</p>
       </header>
 
@@ -82,14 +85,28 @@
 
       <section>
         <h2>DSL</h2>
-        <textarea id="dsl" spellcheck="false"></textarea>
+        <div class="row">
+          <label class="upload">Upload model <input id="upload" type="file" accept=".json,.sv,.dsl,.txt,application/json,text/plain" /></label>
+          <label>Sample <select id="sample">
+            <option value="">choose…</option>
+            <option value="advanced-orthogonal.json">advanced-orthogonal.json</option>
+            <option value="orthogonal.sv">orthogonal.sv (DSL)</option>
+            <option value="invalid.json">invalid.json (shows errors)</option>
+          </select></label>
+        </div>
+        <label for="dsl" class="muted">Paste or edit DSL / JSON below. It is checked as you type; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> applies.</label>
+        <textarea id="dsl" spellcheck="false" placeholder="Paste a DSL sample or a JSON model here…&#10;&#10;service api &quot;Orders API&quot;&#10;queue jobs capacity=8 orthogonal&#10;database db &quot;Postgres&quot;&#10;api -> jobs -> db"></textarea>
         <div class="row">
           <button id="apply">Apply</button>
+          <button id="validate">Validate</button>
+          <button id="clear">Clear</button>
           <button id="reset">Reset</button>
           <span id="dslStatus" class="muted"></span>
         </div>
+        <ul id="dslErrors" class="errors" hidden></ul>
       </section>
     </aside>
+    <div id="sidebarResizer" class="resizer" role="separator" aria-orientation="vertical" aria-label="Resize side panel" tabindex="0"></div>
 
     <main class="main">
       <div id="viz" class="viz"></div>

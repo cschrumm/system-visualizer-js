@@ -5,5 +5,5 @@
  */
 export * from './index.js';
 export { threeRenderer, ThreeRendererInstance } from './three/index.js';
-export { parse, compile, stringify, tokenize, DslError } from './dsl/index.js';
+export { parse, compile, stringify, tokenize, validate, DslError } from './dsl/index.js';
 export { SystemVizElement, defineElement } from './element/index.js';

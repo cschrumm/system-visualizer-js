@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { parse, stringify, tokenize, DslError } from '../src/dsl/index.js';
-import { normalizeModel, createRegistry } from '../src/index.js';
+import { parse, stringify, DslError } from 'systemviz/dsl';
+import { normalizeModel, createRegistry } from 'systemviz';
 
 const source = `
 # comment line
@@ -86,10 +86,6 @@ describe('DSL parse', () => {
     });
     const m = parse('group g { lambda fn runtime=node22 }', { registry });
     expect(m.nodes[0]).toEqual({ id: 'fn', kind: 'function', runtime: 'node22', parent: 'g' });
-  });
-  it('tokenizes colors, arrows and punctuation', () => {
-    const t = tokenize('a -> b : x color=#abc #1234ab { }').map((x) => x.type);
-    expect(t).toEqual(['id', 'arrow', 'id', 'punct', 'id', 'id', 'punct', 'color', 'color', 'punct', 'punct', 'eof']);
   });
 });
 

@@ -1,15 +1,9 @@
 // systemviz FastAPI example frontend. Uses the IIFE bundle (`SystemViz` global).
-const $ = (id) => document.getElementById(id);
-const S = window.SystemViz;
-
-const state = {
-  viz: null,
-  model: null,
-  disconnect: null,
-  transport: 'sse',
-  status: {},
-  logCount: 0,
-};
+import { $, S, state, log, escapeHtml } from './common.js';
+import { connect, disconnect, pollStatus } from './transport.js';
+import { inspect } from './inspector.js';
+import { initEditor } from './editor.js';
+import { initSidebar } from './sidebar.js';
 
 async function init() {
   const health = await fetch('/api/health').then((r) => r.json()).catch(() => ({}));
@@ -40,7 +34,7 @@ function build() {
   for (const el of $('layerOps').querySelectorAll('button:not(#fit)')) el.disabled = svgMode;
   const renderer = svgMode
     ? S.svgRenderer({ layerMode: $('layerMode').value, interactive: true })
-    : S.threeRenderer({ camera: $('camera').value, controls: true });
+    : S.threeRenderer({ camera: $('camera').value, controls: true, picking: true });
   const viz = S.createSystemViz($('viz'), {
     renderer,
     theme: $('theme').value,
@@ -68,74 +62,14 @@ function build() {
     $('status').textContent = `phase ${state.status.phase ?? '…'} (${state.status.phaseEndsIn ?? '?'} s) · workers ${(state.status.workers ?? []).length} · traffic ${s.mode} · ${s.particles.length} particles · ${s.eventsPerSecond.toFixed(0)} ev/s · ${tl.mode}${tl.mode === 'replay' ? ` ${tl.playing ? '▶' : '⏸'} ×${tl.speed} ${new Date(tl.time).toLocaleTimeString()}` : ''}`;
   });
   viz.load(state.model).then(() => viz.fit()).catch((e) => log(`load error: ${e.message}`, 'error'));
-  if (state.transport && state.disconnect === null && state.model) connect(state.transport, true);
-}
-
-// ------------------------------------------------------------------ transport
-function connect(transport, silent = false) {
-  state.disconnect?.();
-  state.transport = transport;
-  const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
-  const source = transport === 'ws' ? wsUrl : transport === 'poll' ? { type: 'poll', url: '/api/events', interval: 1000 } : '/events';
-  state.disconnect = state.viz.connect(source);
-  $('connect').textContent = 'Pause stream';
-  if (!silent) log(`connected via ${transport}`);
-}
-
-function disconnect() {
-  state.disconnect?.();
-  state.disconnect = null;
-  $('connect').textContent = 'Resume stream';
-  log('stream paused');
-}
-
-async function pollStatus() {
-  try {
-    state.status = await fetch('/api/status').then((r) => r.json());
-    for (const b of document.querySelectorAll('button.phase')) b.classList.toggle('active', b.dataset.phase === state.status.phase);
-  } catch {
-    /* server gone */
-  }
-}
-
-// ----------------------------------------------------------------- inspector
-function inspect(id) {
-  state.selected = id;
-  const viz = state.viz;
-  const el = id ? viz.graph.element(id) : null;
-  if (!el) {
-    $('inspector').innerHTML = '<span class="muted">Click a node.</span>';
-    return;
-  }
-  const stats = viz.traffic.statsFor(id);
-  const edges = viz.graph.edgesOf(id).map((e) => `${e.from} → ${e.to} : ${e.kind}`);
-  const isGroup = viz.graph.groups.has(id);
-  const extra = isGroup ? `<button id="inspToggle">${el.collapsed ? 'Expand' : 'Collapse'} group</button>` : '';
-  $('inspector').innerHTML = `
-    <div class="row"><strong>${el.label ?? id}</strong> <span class="muted">${el.kind}</span> <button id="inspIsolate">Isolate layer</button> ${extra}</div>
-    <div class="muted">${stats ? `<span class="stat">rate ${stats.rate.toFixed(2)}/s</span><span class="stat">errors ${(stats.errorRatio * 100).toFixed(0)}%</span><span class="stat">count ${stats.count}</span><span class="stat">in flight ${stats.inflight}</span>` : 'no traffic yet'}</div>
-    ${el.items ? `<div class="muted">items: ${el.items.length}${el.capacity ? ` / ${el.capacity}` : ''}</div>` : ''}
-    <pre>${escapeHtml(JSON.stringify(el, null, 1))}</pre>
-    <pre>${escapeHtml(edges.join('\n'))}</pre>`;
-  $('inspIsolate').onclick = () => viz.layers.isolate(el.layer);
-  if (isGroup) $('inspToggle').onclick = () => viz.toggle(id);
-}
-
-function log(text, cls = '') {
-  const li = document.createElement('li');
-  li.textContent = `${new Date().toLocaleTimeString()} ${text}`;
-  if (cls) li.className = cls;
-  const list = $('log');
-  list.prepend(li);
-  while (list.children.length > 25) list.lastChild.remove();
-}
-
-function escapeHtml(s) {
-  return s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+  if (state.transport && state.disconnect === null && state.model && !state.custom) connect(state.transport, true);
 }
 
 // ------------------------------------------------------------------ controls
-for (const id of ['renderer', 'camera', 'layerMode', 'theme']) $(id).onchange = build;
+for (const id of ['renderer', 'layerMode']) $(id).onchange = build;
+// switching the camera or theme keeps the viz (and the camera views) instead of rebuilding it
+$('camera').onchange = () => (state.viz?.renderer?.setCamera ? state.viz.renderer.setCamera($('camera').value) : build());
+$('theme').onchange = () => (state.viz ? state.viz.setTheme($('theme').value) : build());
 $('engine').onchange = () => state.viz.relayout({ engine: $('engine').value });
 $('direction').onchange = () => state.viz.relayout({ direction: $('direction').value });
 $('explode').onclick = () => state.viz.layers.explode(2.5);
@@ -219,20 +153,6 @@ $('treeRemove').onclick = () => {
   if (last) state.viz.op('config', 'remove', last);
 };
 $('dlqClear').onclick = () => state.viz.op('orders-dlq', 'clear');
-$('apply').onclick = () => {
-  try {
-    state.model = S.parse($('dsl').value);
-    state.viz.load(state.model).then(() => state.viz.fit());
-    $('dslStatus').textContent = 'applied';
-  } catch (e) {
-    $('dslStatus').textContent = e.message;
-  }
-};
-$('reset').onclick = async () => {
-  state.model = await fetch('/api/model').then((r) => r.json());
-  $('dsl').value = S.stringify(state.model);
-  state.viz.load(state.model).then(() => state.viz.fit());
-  $('dslStatus').textContent = 'reset to the server model';
-};
-
+initEditor();
+initSidebar();
 init();

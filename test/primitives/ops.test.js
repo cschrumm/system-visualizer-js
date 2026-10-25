@@ -19,6 +19,39 @@ describe('primitive micro layouts', () => {
     const empty = queueMicroLayout({ id: 'q', kind: 'queue', capacity: 3 }, ctx);
     expect(empty.items.map((i) => i.ghost)).toEqual([true, true, true]);
   });
+  it('capacity is optional: without it queues and stacks size to their items', () => {
+    const stack = (n) => stackMicroLayout({ id: 's', kind: 'stack', items: Array.from({ length: n }, (_, i) => `f${i}`) }, ctx);
+    expect(stack(0).items).toEqual([]);
+    expect(stack(3).items).toHaveLength(3);
+    expect(stack(3).height).toBeLessThan(stack(5).height);
+    expect(stack(20).items).toHaveLength(12);
+    expect(stack(20).meta.hidden).toBe(8);
+    const queue = (n) => queueMicroLayout({ id: 'q', kind: 'queue', items: Array.from({ length: n }, (_, i) => `m${i}`) }, ctx);
+    expect(queue(0).items.map((i) => i.ghost)).toEqual([true]);
+    expect(queue(3).items.map((i) => i.ghost)).toEqual([false, false, false]);
+    expect(queue(15).meta).toMatchObject({ overflow: 3, depthCount: 15, capacity: 0 });
+    // with a capacity the size is fixed, whatever the item count
+    const capped = (n) => stackMicroLayout({ id: 's', kind: 'stack', capacity: 4, items: Array.from({ length: n }, (_, i) => `f${i}`) }, ctx);
+    expect(capped(1).height).toBe(capped(4).height);
+  });
+  it('an uncapped stack relayouts as it grows; a capped one does not', async () => {
+    const viz = createSystemViz(null, { clock: 'manual' });
+    await viz.load({ nodes: [{ id: 'free', kind: 'stack', items: ['a'] }, { id: 'fixed', kind: 'stack', capacity: 4, items: ['a'] }] });
+    const h = (id) => viz.scene.nodeById.get(id).height;
+    const free = h('free');
+    const fixed = h('fixed');
+    viz.op('fixed', 'push', 'b');
+    viz.op('free', 'push', 'b');
+    await viz.ready();
+    expect(h('fixed')).toBe(fixed);
+    expect(h('free')).toBeGreaterThan(free);
+    expect(viz.scene.nodeById.get('free').items).toHaveLength(2);
+    // an unbounded queue never overflows to its dead-letter node
+    await viz.load({ nodes: [{ id: 'q', kind: 'queue', deadLetter: 'dlq' }, { id: 'dlq', kind: 'queue' }] });
+    for (let i = 0; i < 30; i++) viz.op('q', 'enqueue', i);
+    expect(viz.graph.getNode('q').items).toHaveLength(30);
+    expect(viz.graph.getNode('dlq').items ?? []).toHaveLength(0);
+  });
   it('topic renders partitions as ghost items', () => {
     expect(topicMicroLayout({ id: 't', kind: 'topic', partitions: 3 }, ctx).items.map((i) => i.ghost)).toEqual([true, true, true]);
     expect(topicMicroLayout({ id: 't', kind: 'topic' }, ctx).items).toEqual([]);

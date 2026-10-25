@@ -10,7 +10,7 @@ const pkg = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'));
 rmSync(join(pkgDir, 'dist'), { recursive: true, force: true });
 await build({
   cwd: pkgDir,
-  entry: ['src/index.js'],
+  entry: ['src/index.ts'],
   platform: 'browser',
   format: 'esm',
   target: 'es2022',

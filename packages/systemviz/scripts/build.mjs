@@ -35,7 +35,7 @@ function listSources(dir, base = dir) {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) out.push(...listSources(p, base));
-    else if (name.endsWith('.js')) out.push(p);
+    else if (name.endsWith('.ts')) out.push(p);
   }
   return out;
 }
@@ -61,7 +61,7 @@ const common = {
 // 1. unbundled ES modules mirroring src/ (best tree-shaking)
 await build({
   ...common,
-  entry: listSources(join(pkgDir, 'src')).filter((f) => !f.endsWith('bundle.js')),
+  entry: listSources(join(pkgDir, 'src')).filter((f) => !f.endsWith('bundle.ts')),
   unbundle: true,
   root: join(pkgDir, 'src'),
   outDir: 'dist',
@@ -75,7 +75,7 @@ await build({
 for (const minify of [false, true]) {
   await build({
     ...common,
-    entry: { 'systemviz.browser': 'src/bundle.js' },
+    entry: { 'systemviz.browser': 'src/bundle.ts' },
     outDir: 'dist',
     sourcemap: true,
     minify,
@@ -88,7 +88,7 @@ for (const minify of [false, true]) {
 for (const minify of [false, true]) {
   await build({
     ...common,
-    entry: { systemviz: 'src/bundle.js' },
+    entry: { systemviz: 'src/bundle.ts' },
     format: 'iife',
     globalName: 'SystemViz',
     deps: { neverBundle: [], alwaysBundle: ['three', /^three\//], onlyBundle: false },
@@ -100,7 +100,7 @@ for (const minify of [false, true]) {
   });
 }
 
-// 4. type declarations from JSDoc
+// 4. type declarations
 execFileSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['tsc', '-p', 'tsconfig.json'], { cwd: pkgDir, stdio: 'inherit' });
 // bundle entry types
 writeFileSync(join(pkgDir, 'dist', 'systemviz.browser.d.ts'), "export * from './bundle.js';\n");

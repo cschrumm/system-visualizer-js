@@ -1,0 +1,511 @@
+// SPDX-License-Identifier: Apache-2.0
+import {
+  Scene,
+  Group,
+  Color,
+  Matrix4,
+  Vector3,
+  Quaternion,
+  InstancedMesh,
+  SphereGeometry,
+  ConeGeometry,
+  MeshLambertMaterial,
+  MeshBasicMaterial,
+  OrthographicCamera,
+  PerspectiveCamera,
+  WebGLRenderer,
+} from 'three';
+import { defaultColorizeNode } from '../theme.js';
+import { easeInOutCubic, clamp } from '../util/math.js';
+import { resolveAdvanced } from '../model/advanced.js';
+import * as adv from './advanced.js';
+import * as build from './build.js';
+import * as cam from './camera.js';
+import * as input from './input.js';
+import { SHAPES, geometryFor } from './geometry.js';
+
+export { makeLabelSprite } from './labels.js';
+
+import type { BufferGeometry, Material, Mesh, Object3D } from 'three';
+import type { RendererContext, RendererFactory, RendererInstance } from '../viz.js';
+import type { PositionedScene, PositionedNode } from '../layout/scene.js';
+import type { Theme } from '../theme.js';
+import type { TrafficState } from '../traffic/engine.js';
+
+export interface ThreeOptions {
+  camera?: 'orthographic' | 'perspective';
+  /** true loads OrbitControls from three/addons; or pass a controls class */
+  controls?: boolean | any;
+  /**
+   * let the controls pan (right drag). Off by default, so the camera always swivels around
+   * the scene origin (0, 0) or the picked node
+   */
+  pan?: boolean;
+  /** inject a custom renderer (e.g. WebGPURenderer) */
+  createRenderer?: (canvas: HTMLCanvasElement | undefined) => any;
+  labels?: 'sprite' | 'none' | ((node: PositionedNode, theme: Theme) => Object3D | null);
+  layerPlanes?: boolean;
+  arrows?: boolean;
+  /** overrides the model's `advanced.shadow.enabled` */
+  shadows?: boolean;
+  pixelRatio?: number;
+  antialias?: boolean;
+  interactive?: boolean;
+  /** click flies the camera to a node, Escape goes back; defaults to the model's `view.picking` */
+  picking?: boolean;
+  maxParticles?: number;
+  autoFit?: boolean;
+  /** ms */
+  transition?: number;
+  alpha?: boolean;
+}
+
+/**
+ * Renderer factory for `createSystemViz({ renderer: threeRenderer() })`.
+ */
+export function threeRenderer(options: ThreeOptions = {}): RendererFactory {
+  return (ctx) => new ThreeRendererInstance(ctx, options);
+}
+
+/**
+ * three.js renderer (WebGL by default). Nodes are drawn with one InstancedMesh
+ * per shape, edges with merged line geometry, particles with one InstancedMesh,
+ * labels with canvas sprites. No custom shaders are used, so a WebGPURenderer
+ * can be injected through `createRenderer`.
+ *
+ * World mapping: scene (x, y, z) -> three (x, z_up = elevation, y). The
+ * orthographic "read" camera looks straight down so the picture matches the
+ * 2D layout; the perspective camera explores the stacked layer planes.
+ */
+export class ThreeRendererInstance implements RendererInstance {
+  id: string;
+  ctx: RendererContext;
+  theme: Theme;
+  options: Required<Pick<ThreeOptions, 'camera' | 'labels' | 'layerPlanes' | 'arrows' | 'interactive' | 'maxParticles' | 'autoFit' | 'transition'>> & ThreeOptions;
+  scene: PositionedScene | null;
+  three: Scene;
+  root: Group;
+  layerGroups: Map<string, Group>;
+  layerMode: 'stacked' | 'exploded' | 'flat';
+  layerFactor: number;
+  isolated: string | null;
+  layerOpacity: Map<string, number>;
+  width: number;
+  height: number;
+  ortho: OrthographicCamera;
+  persp: PerspectiveCamera;
+  camera: OrthographicCamera | PerspectiveCamera;
+  /** lights built from `model.advanced` (see `_applyAdvanced`) */
+  lights: Group;
+  renderer: any;
+  /** OrbitControls (or the class passed as `controls`) once loaded */
+  controls: any;
+  _removeKeyListener: (() => void) | undefined;
+  domElement: HTMLCanvasElement | null;
+  _ro?: ResizeObserver;
+  geometries: Map<string, BufferGeometry>;
+  nodeMaterial: MeshLambertMaterial;
+  itemMaterial: MeshLambertMaterial;
+  ghostMaterial: MeshBasicMaterial;
+  particleGeometry: SphereGeometry;
+  particleMaterial: MeshBasicMaterial;
+  particles: InstancedMesh;
+  arrowGeometry: ConeGeometry;
+  nodeMeshes: { mesh: InstancedMesh, ids: string[] }[];
+  nodeIndex: Map<string, { mesh: InstancedMesh, index: number }>;
+  labelObjects: Map<string, Object3D>;
+  disposables: Object3D[];
+  lastColors: Map<string, string>;
+  pulseRings: Map<string, Mesh>;
+  _tmpMatrix: Matrix4;
+  _tmpPos: Vector3;
+  _tmpQuat: Quaternion;
+  _tmpScale: Vector3;
+  _tmpColor: Color;
+  _tween: { from: Map<string, { x: number, y: number, z: number }>, start: number, duration: number } | null;
+  _selected: string | null;
+  _hovered: string | null;
+  /** nodes whose color must be recomputed even without traffic stats */
+  _recolor: Set<string>;
+  _fitRequested: boolean;
+  /** pick history, last entry is the focused node */
+  picks: { id: string, x: number, y: number, z: number, world?: Vector3 }[];
+  /** true once the user orbits, pans or zooms (or picks): from then on resizes, layer and camera switches keep the view */
+  _userMoved: boolean;
+  /** look-at point of each camera when it was switched away from */
+  _savedTargets: Map<OrthographicCamera | PerspectiveCamera, Vector3>;
+  /** point the camera looks at (OrbitControls' target when controls are on) */
+  _camTarget: Vector3;
+  _camTween: { camera: OrthographicCamera | PerspectiveCamera, fromPos: Vector3, toPos: Vector3, fromTarget: Vector3, toTarget: Vector3, fromZoom: number, toZoom: number, start: number, duration: number } | null;
+  /** named materials from `model.advanced.materials` */
+  materials: Map<string, Material>;
+  /** the first named material, else the built-in Lambert one */
+  defaultMaterial: Material;
+  advanced: ReturnType<typeof resolveAdvanced>;
+  _advancedKey: string | null;
+
+  constructor(ctx: RendererContext, options: ThreeOptions) {
+    this.id = 'three';
+    this.ctx = ctx;
+    this.theme = ctx.theme;
+    this.options = {
+      camera: 'orthographic',
+      labels: 'sprite',
+      layerPlanes: true,
+      arrows: true,
+      interactive: true,
+      maxParticles: 5000,
+      autoFit: true,
+      transition: 400,
+      ...options,
+    };
+    this.scene = null;
+    this.three = new Scene();
+    this.three.background = new Color(this.theme.background);
+    this.root = new Group();
+    this.three.add(this.root);
+    this.layerGroups = new Map();
+    this.layerMode = 'stacked';
+    this.layerFactor = 1;
+    this.isolated = null;
+    this.layerOpacity = new Map();
+
+    const width = ctx.container?.clientWidth || 800;
+    const height = ctx.container?.clientHeight || 600;
+    this.width = width;
+    this.height = height;
+    this.ortho = new OrthographicCamera(-width / 2, width / 2, height / 2, -height / 2, -5000, 5000);
+    // both cameras keep three's default +y up: OrbitControls swivels around the up axis,
+    // so left/right drags spin the scene around the vertical and up/down tilts it
+    this.ortho.position.copy(cam.TOP_VIEW).multiplyScalar(0.5);
+    this.ortho.lookAt(0, 0, 0);
+    this.persp = new PerspectiveCamera(45, width / height, 1, 20000);
+    this.persp.position.set(0, 900, 900);
+    this.persp.lookAt(0, 0, 0);
+    this.camera = this.options.camera === 'perspective' ? this.persp : this.ortho;
+
+    this.lights = new Group();
+    this.lights.name = 'lights';
+    this.three.add(this.lights);
+
+    this.renderer = null;
+    this.controls = null;
+    this._removeKeyListener = undefined;
+    this.domElement = null;
+    if (ctx.container) {
+      const create = this.options.createRenderer ?? ((canvas: HTMLCanvasElement | undefined) => new WebGLRenderer({ canvas, antialias: this.options.antialias ?? true, alpha: this.options.alpha ?? false }));
+      this.renderer = create(undefined);
+      this.renderer.setPixelRatio?.(this.options.pixelRatio ?? (typeof devicePixelRatio === 'number' ? Math.min(2, devicePixelRatio) : 1));
+      this.renderer.setSize?.(width, height, false);
+      this.domElement = this.renderer.domElement;
+      if (this.domElement) {
+        this.domElement.style.width = '100%';
+        this.domElement.style.height = '100%';
+        this.domElement.style.display = 'block';
+        ctx.container.appendChild(this.domElement);
+      }
+      if (typeof ResizeObserver !== 'undefined') {
+        this._ro = new ResizeObserver(() => this.resize());
+        this._ro.observe(ctx.container);
+      }
+      if (this.options.interactive && this.domElement) input.setupPicking(this, this.domElement);
+      if (this.options.controls) this._setupControls();
+    }
+
+    // geometry pools
+    this.geometries = new Map();
+    for (const s of SHAPES) this.geometries.set(s, geometryFor(s));
+    this.nodeMaterial = new MeshLambertMaterial({ color: 0xffffff });
+    this.itemMaterial = new MeshLambertMaterial({ color: new Color(this.theme.item.fill) });
+    this.ghostMaterial = new MeshBasicMaterial({ color: new Color(this.theme.item.stroke), transparent: true, opacity: 0.25 });
+    this.particleGeometry = new SphereGeometry(1, 10, 8);
+    this.particleMaterial = new MeshBasicMaterial({ color: 0xffffff });
+    this.particles = new InstancedMesh(this.particleGeometry, this.particleMaterial, this.options.maxParticles);
+    this.particles.count = 0;
+    this.particles.frustumCulled = false;
+    this.three.add(this.particles);
+    this.arrowGeometry = new ConeGeometry(0.5, 1, 8);
+
+    this.nodeMeshes = [];
+    this.nodeIndex = new Map();
+    this.labelObjects = new Map();
+    this.disposables = [];
+    this.lastColors = new Map();
+    this.pulseRings = new Map();
+    this._tmpMatrix = new Matrix4();
+    this._tmpPos = new Vector3();
+    this._tmpQuat = new Quaternion();
+    this._tmpScale = new Vector3();
+    this._tmpColor = new Color();
+    this._tween = null;
+    this._selected = null;
+    this._hovered = null;
+    this._recolor = new Set();
+    this._fitRequested = false;
+    this.picks = [];
+    this._userMoved = false;
+    this._savedTargets = new Map();
+    this._camTarget = new Vector3();
+    this._camTween = null;
+    this.materials = new Map();
+    this.defaultMaterial = this.nodeMaterial;
+    this.advanced = resolveAdvanced(undefined);
+    this._advancedKey = null;
+    adv.applyAdvanced(this);
+  }
+
+  // ---------------------------- lights, materials, shadows (advanced.js)
+
+  /** Whether shadows are on: the `shadows` option, else the model's `advanced.shadow.enabled`. */
+  get shadows() {
+    return this.options.shadows ?? Boolean(this.advanced.shadow.enabled);
+  }
+
+  // ------------------------------------------------------------ mapping
+
+  /** scene -> three position (x, elevation, y) */
+  _pos(x: number, y: number, z: number, out = new Vector3()) {
+    return out.set(x, this._elev(z), y);
+  }
+
+  _elev(z: number) {
+    if (this.layerMode === 'flat') return 0;
+    return z * (this.layerMode === 'exploded' ? this.layerFactor : 1);
+  }
+
+  // ------------------------------------------------------------- scene
+
+  setTheme(theme: Theme) {
+    this.theme = theme;
+    this.three.background = new Color(theme.background);
+    this.itemMaterial.color.set(theme.item.fill);
+    if (this.scene) this.setScene(this.scene, { animate: false });
+  }
+
+  setScene(scene: PositionedScene, opts: { animate?: boolean } = {}) {
+    const prev = this.scene;
+    this.scene = scene;
+    const animate = (opts.animate ?? true) && this.options.transition > 0 && prev != null;
+    if (animate) {
+      const from = new Map<string, { x: number, y: number, z: number }>();
+      for (const n of prev?.nodes ?? []) from.set(n.id, { x: n.x, y: n.y, z: n.z });
+      for (const g of prev?.groups ?? []) from.set(g.id, { x: g.x, y: g.y, z: g.z });
+      this._tween = { from, start: -1, duration: this.options.transition };
+    } else this._tween = null;
+    adv.applyAdvanced(this);
+    build.buildScene(this, scene);
+    adv.placeLights(this);
+    this.lastColors.clear();
+    if (this.options.autoFit && (!prev || this._fitRequested)) {
+      this.fit();
+      this._fitRequested = false;
+    }
+    if (this._selected) this.select(this._selected);
+    // the focused node may have moved: follow it, keeping the user's angle and distance
+    cam.followPick(this, animate);
+  }
+
+  // -------------------------------------------------------------- frame
+
+  frame(state: TrafficState) {
+    if (!this.scene) return;
+    this._tick(state);
+    cam.tickCamera(this, state.now);
+    this.controls?.update?.();
+    this.renderer?.render?.(this.three, this.camera);
+  }
+
+  _tick(state: TrafficState) {
+    const scene = this.scene!;
+    // transition
+    const tween = this._tween;
+    if (tween) {
+      if (tween.start < 0) tween.start = state.now;
+      const t = clamp((state.now - tween.start) / tween.duration, 0, 1);
+      const k = easeInOutCubic(t);
+      for (const { mesh, ids } of this.nodeMeshes) {
+        ids.forEach((id, i) => {
+          const n = scene.nodeById.get(id)!;
+          const from = tween.from.get(id);
+          if (!from) return;
+          build.setNodeMatrix(this, mesh, i, n, from.x + (n.x - from.x) * k, from.y + (n.y - from.y) * k, from.z + (n.z - from.z) * k);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+      for (const obj of this.disposables) {
+        const ud = obj.userData;
+        if (!ud?.base || !ud.id) continue;
+        const from = tween.from.get(ud.id);
+        if (!from) continue;
+        const el = scene.nodeById.get(ud.id) ?? scene.groupById.get(ud.id);
+        if (!el) continue;
+        const x = ud.base.x + (from.x - el.x) * (1 - k);
+        const y = ud.base.y + (from.y - el.y) * (1 - k);
+        const z = ud.base.z + (from.z - el.z) * (1 - k);
+        obj.position.copy(this._pos(x, y, z)).y += ud.lift ?? 0;
+      }
+      if (t >= 1) this._tween = null;
+    }
+    // particles
+    const ps = state.particles;
+    const count = Math.min(ps.length, this.options.maxParticles);
+    for (let i = 0; i < count; i++) {
+      const p = ps[i];
+      this._pos(p.pos.x, p.pos.y, p.pos.z, this._tmpPos).y += 4;
+      this._tmpMatrix.compose(this._tmpPos, this._tmpQuat.identity(), this._tmpScale.set(p.size, p.size, p.size));
+      this.particles.setMatrixAt(i, this._tmpMatrix);
+      this.particles.setColorAt(i, this._tmpColor.set(p.color));
+    }
+    this.particles.count = count;
+    this.particles.instanceMatrix.needsUpdate = true;
+    if (this.particles.instanceColor) this.particles.instanceColor.needsUpdate = true;
+    // heat colors
+    const colorize = this.ctx.viz.hooks.colorizeNode ?? defaultColorizeNode;
+    const touched = new Set<InstancedMesh>();
+    for (const n of scene.nodes) {
+      const stats = state.nodeStats.get(n.id);
+      if (!stats && !this.lastColors.has(n.id) && !this._recolor.has(n.id)) continue;
+      this._recolor.delete(n.id);
+      let color = colorize(n, stats, this.theme);
+      if (n.id === this._selected) color = this.theme.selection;
+      if (this.lastColors.get(n.id) === color) continue;
+      this.lastColors.set(n.id, color);
+      const ref = this.nodeIndex.get(n.id);
+      if (!ref) continue;
+      ref.mesh.setColorAt(ref.index, this._tmpColor.set(color));
+      touched.add(ref.mesh);
+    }
+    for (const m of touched) if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    // pulse
+    const pulse = 0.5 + 0.5 * Math.sin(state.now / 400);
+    for (const ring of this.pulseRings.values()) {
+      (ring.material as Material).opacity = 0.15 + 0.5 * pulse;
+      const s = 1 + pulse * 0.08;
+      ring.scale.set(ring.userData.rx * s, ring.userData.ry * s, 1);
+    }
+  }
+
+  // -------------------------------------- camera and picks (camera.js)
+
+  /** Frame the whole scene with both cameras; also forgets the user's own view. */
+  fit() {
+    return cam.fit(this);
+  }
+
+  /**
+   * Focus a node and push it onto the pick list.
+   * @returns the pick list (ids)
+   */
+  pushPick(id: string): string[] {
+    return cam.pushPick(this, id);
+  }
+
+  /**
+   * Drop the last pick and return to the previous one (or the overview).
+   * @returns the pick list (ids)
+   */
+  popPick(): string[] {
+    return cam.popPick(this);
+  }
+
+  /** Clear the pick list and return to the overview. */
+  clearPicks() {
+    return cam.clearPicks(this);
+  }
+
+  /** Whether click-to-focus / Escape-to-go-back is on. */
+  get picking() {
+    return this.options.picking ?? Boolean(this.ctx.viz?.graph?.meta?.view?.picking);
+  }
+
+  resize() {
+    return cam.resize(this);
+  }
+
+  setCamera(kind: 'orthographic' | 'perspective') {
+    return cam.setCamera(this, kind);
+  }
+
+  _setupControls() {
+    return cam.setupControls(this);
+  }
+
+  // ------------------------------------------- selection (input.js)
+
+  select(id: string | null) {
+    const prev = this._selected;
+    this._selected = id;
+    for (const nid of [prev, id]) {
+      if (!nid) continue;
+      this.lastColors.delete(nid);
+      this._recolor.add(nid);
+    }
+  }
+
+  // ------------------------------------------------------------- layers
+
+  setLayerMode(mode: 'stacked' | 'exploded' | 'flat', opts: { factor?: number } = {}) {
+    this.layerMode = mode;
+    this.layerFactor = opts.factor ?? 2;
+    if (this.scene) this.setScene(this.scene, { animate: false });
+    if (!this._userMoved) this.fit();
+  }
+
+  isolateLayer(id: string | null) {
+    this.isolated = id;
+    this._applyLayerVisibility();
+  }
+
+  fadeLayer(id: string, opacity: number) {
+    this.layerOpacity.set(id, opacity);
+    this._applyLayerVisibility();
+  }
+
+  _applyLayerVisibility() {
+    for (const [id, g] of this.layerGroups) {
+      g.visible = !this.isolated || this.isolated === id;
+      const op = this.layerOpacity.get(id);
+      g.traverse((o: Object3D) => {
+        const m = (o as any).material;
+        if (!m || op == null) return;
+        m.transparent = true;
+        m.opacity = op * (m.userData?.baseOpacity ?? 1);
+      });
+    }
+    // node instances are not per layer; hide by scaling to zero when isolated
+    if (this.scene) {
+      for (const { mesh, ids } of this.nodeMeshes) {
+        ids.forEach((id, i) => {
+          const n = this.scene!.nodeById.get(id)!;
+          const hidden = this.isolated && n.layer !== this.isolated;
+          if (hidden) {
+            this._tmpMatrix.makeScale(0, 0, 0);
+            mesh.setMatrixAt(i, this._tmpMatrix);
+          } else build.setNodeMatrix(this, mesh, i, n, n.x, n.y, n.z);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+  }
+
+  dispose() {
+    this._ro?.disconnect();
+    this._removeKeyListener?.();
+    input.forgetPicked(this);
+    build.clearRoot(this);
+    for (const g of this.geometries.values()) g.dispose();
+    this.particleGeometry.dispose();
+    this.arrowGeometry.dispose();
+    this.nodeMaterial.dispose();
+    this.itemMaterial.dispose();
+    this.ghostMaterial.dispose();
+    this.particleMaterial.dispose();
+    for (const m of this.materials.values()) m.dispose();
+    for (const obj of [...this.lights.children]) (obj as { dispose?: () => void }).dispose?.();
+    this.controls?.dispose?.();
+    this.renderer?.dispose?.();
+    this.domElement?.remove();
+    this.domElement = null;
+    this.scene = null;
+  }
+}

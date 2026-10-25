@@ -1,7 +1,5 @@
 {
   "compilerOptions": {
-    "allowJs": true,
-    "checkJs": true,
     "declaration": true,
     "declarationMap": false,
     "emitDeclarationOnly": true,
@@ -12,12 +10,10 @@
     "target": "es2022",
     "moduleResolution": "bundler",
     "lib": ["es2022", "dom", "dom.iterable"],
-    "strict": false,
-    "noImplicitAny": false,
-    "strictNullChecks": false,
+    "strict": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "types": []
   },
-  "include": ["src/**/*.js"]
+  "include": ["src/**/*.ts"]
 }

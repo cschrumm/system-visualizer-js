@@ -411,7 +411,7 @@ they are all the same document:
 | JavaScript | `import { schema } from 'systemviz'` |
 | FastAPI example | `GET /vendor/systemviz/schema.json` |
 
-The source of truth is `packages/systemviz/src/model/schema.js`. The build
+The source of truth is `packages/systemviz/src/model/schema.ts`. The build
 writes `dist/schema.json`, and `pnpm schema` rewrites the repository copy. A
 test fails when the copy is out of date.
 

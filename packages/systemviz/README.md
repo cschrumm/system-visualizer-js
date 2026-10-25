@@ -19,7 +19,7 @@ services. Push events in from your application or pull them from an endpoint.
   works headless in Node. Custom element `<system-viz>`.
 - Input adapters: WebSocket, Server-Sent Events, polling, async iterables,
   functions; `@systemviz/adapter-otel` maps OpenTelemetry spans to traversals.
-- Plain ES modules with JSDoc types (`.d.ts` generated), tree-shakeable, shipped
+- Written in TypeScript, shipped as plain ES modules with `.d.ts` types, tree-shakeable, shipped
   unbundled for bundlers plus minified / unminified browser bundles.
 
 Full reference: [docs/USAGE.md](https://github.com/cschrumm/system-visualizer-js/blob/main/docs/USAGE.md) covers the model, the DSL, layout,

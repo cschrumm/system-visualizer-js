@@ -149,44 +149,51 @@ export function buildScene(r: R, scene: PositionedScene) {
   }
 
   // items (queue slots, stack frames, tree nodes)
+  r.itemMeshes = [];
   const items: { n: PositionedNode, it: PositionedItem }[] = [];
   for (const n of scene.nodes) for (const it of n.items ?? []) items.push({ n, it });
   if (items.length) {
     const solid = items.filter((x) => !x.it.ghost);
     const ghosts = items.filter((x) => x.it.ghost);
-    // upright items stand on the base box: the lowest item edge of each node rests on its top face
-    const floor = new Map<string, number>();
-    for (const { n, it } of items) if (isUpright(r, n)) floor.set(n.id, Math.max(floor.get(n.id) ?? -Infinity, it.y + it.height / 2));
     const sets: [typeof items, Material][] = [[solid, r.itemMaterial], [ghosts, r.ghostMaterial]];
     for (const [list, material] of sets) {
       if (!list.length) continue;
       const mesh = new InstancedMesh(r.geometries.get('box')!, material, list.length);
       mesh.frustumCulled = false;
       mesh.userData = { type: 'items', entries: list };
+      const keys: string[] = [];
+      const targets: ItemTransform[] = [];
       list.forEach(({ n, it }, i) => {
-        const d = it.depth ?? 6;
-        if (isUpright(r, n)) {
-          // at a right angle to the base: the micro layout's y axis becomes height above the base box
-          const p = r._pos(n.x + it.x, n.y, n.z);
-          p.y += n.depth + (floor.get(n.id)! - it.y) + 0.5;
-          r._tmpMatrix.compose(p, r._tmpQuat.identity(), r._tmpScale.set(it.width, it.height, d));
-        } else {
-          const p = r._pos(n.x + it.x, n.y + it.y, n.z);
-          p.y += n.depth + d / 2 + 0.5;
-          r._tmpMatrix.compose(p, r._tmpQuat.identity(), r._tmpScale.set(it.width, d, it.height));
-        }
+        const t = itemTransform(r, n, it);
+        r._tmpMatrix.compose(t.p, r._tmpQuat.identity(), t.s);
         mesh.setMatrixAt(i, r._tmpMatrix);
+        keys.push(itemKey(n.id, it.id));
+        targets.push(t);
       });
       mesh.instanceMatrix.needsUpdate = true;
       r.root.add(mesh);
       r.disposables.push(mesh);
+      r.itemMeshes.push({ mesh, keys, targets, ghost: material === r.ghostMaterial });
     }
-    // tree links
+    // tree links: flat on the base's top face, or upright as branches rising from each parent
     const linkPos: number[] = [];
     for (const { n, it } of items) {
       if (!it.parent) continue;
       const parent = n.items?.find((x) => x.id === it.parent);
       if (!parent) continue;
+      const pu = parent.upright;
+      const cu = it.upright;
+      if (isUpright(r, n) && pu && cu) {
+        // up from the parent's top face, across at mid height, up into the child's bottom face
+        const base = r._pos(n.x, n.y, n.z).y + n.depth + 0.5;
+        const a = r._pos(n.x + pu.x, n.y, n.z);
+        const b = r._pos(n.x + cu.x, n.y, n.z);
+        const y0 = base + pu.rise + pu.height;
+        const y1 = base + cu.rise;
+        const ym = (y0 + y1) / 2;
+        linkPos.push(a.x, y0, a.z, a.x, ym, a.z, a.x, ym, a.z, b.x, ym, b.z, b.x, ym, b.z, b.x, y1, b.z);
+        continue;
+      }
       const a = r._pos(n.x + parent.x, n.y + parent.y, n.z);
       const b = r._pos(n.x + it.x, n.y + it.y, n.z);
       linkPos.push(a.x, a.y + n.depth + 1, a.z, b.x, b.y + n.depth + 1, b.z);
@@ -195,6 +202,7 @@ export function buildScene(r: R, scene: PositionedScene) {
       const geo = new BufferGeometry();
       geo.setAttribute('position', new Float32BufferAttribute(linkPos, 3));
       const lines = new LineSegments(geo, new LineBasicMaterial({ color: new Color(theme.item.stroke) }));
+      lines.userData = { type: 'tree-links' };
       r.root.add(lines);
       r.disposables.push(lines);
     }
@@ -234,7 +242,8 @@ export function buildScene(r: R, scene: PositionedScene) {
         }
       } else {
         const isPrimitive = (n.items?.length ?? 0) > 0 || n.kind === 'queue' || n.kind === 'stack' || n.kind === 'tree';
-        const ly = isPrimitive ? n.y - n.height / 2 + 10 : n.y;
+        // upright items stand in the middle of the base: the label moves to its front edge
+        const ly = !isPrimitive ? n.y : isUpright(r, n) ? n.y + n.height / 2 - 8 : n.y - n.height / 2 + 10;
         addLabel(r, n.id, label, n.x, ly, n.z, n.depth + 2, isPrimitive ? theme.text : color, groupFor(n.layer), 'center');
       }
     }
@@ -349,11 +358,111 @@ export function setNodeMatrix(r: R, mesh: InstancedMesh, i: number, n: Positione
   mesh.setMatrixAt(i, r._tmpMatrix);
 }
 
+/** World-space center and size of an item box. */
+export type ItemTransform = { p: Vector3, s: Vector3 };
+
+/** Key of an item across scene rebuilds, so transitions can move it. */
+export function itemKey(nodeId: string, itemId: string) {
+  return `${nodeId}\u0000${itemId}`;
+}
+
 /**
- * Whether a node's items (queue slots, stack frames) stand at a right angle on
- * top of its base box: an `orthogonal` queue or stack, and only under the
- * perspective camera (the top view would show just their edges). The base box
- * itself always lies on the layer plane.
+ * Where an item box goes: flat on the base box's top face, or, for an upright
+ * node, standing on it at its {@link PositionedItem.upright} placement.
+ */
+export function itemTransform(r: R, n: PositionedNode, it: PositionedItem): ItemTransform {
+  const u = it.upright;
+  if (u && isUpright(r, n)) {
+    const p = r._pos(n.x + u.x, n.y, n.z);
+    p.y += n.depth + u.rise + u.height / 2 + 0.5;
+    return { p, s: new Vector3(u.width, u.height, u.depth) };
+  }
+  const d = it.depth ?? 6;
+  const p = r._pos(n.x + it.x, n.y + it.y, n.z);
+  p.y += n.depth + d / 2 + 0.5;
+  return { p, s: new Vector3(it.width, d, it.height) };
+}
+
+/**
+ * Current transform of every item box, by {@link itemKey}: the starting point
+ * of the next transition. Ghost slots are marked so removed items can fade.
+ */
+export function itemSnapshot(r: R): Map<string, ItemTransform & { ghost: boolean }> {
+  const out = new Map<string, ItemTransform & { ghost: boolean }>();
+  // read back from the meshes, so a change mid-transition starts where the boxes are
+  for (const { mesh, keys, ghost, leaving } of r.itemMeshes) {
+    if (leaving) continue;
+    keys.forEach((k, i) => {
+      mesh.getMatrixAt(i, r._tmpMatrix);
+      const p = new Vector3();
+      const s = new Vector3();
+      r._tmpMatrix.decompose(p, r._tmpQuat, s);
+      out.set(k, { p, s, ghost });
+    });
+  }
+  return out;
+}
+
+/**
+ * Items that were in the previous scene but are gone from this one (popped,
+ * dequeued, removed): kept in their own mesh so a transition can shrink them away.
+ */
+export function addLeavingItems(r: R, prev: Map<string, ItemTransform & { ghost: boolean }>) {
+  const present = new Set<string>();
+  for (const { keys } of r.itemMeshes) for (const k of keys) present.add(k);
+  const gone = [...prev].filter(([k, t]) => !present.has(k) && !t.ghost);
+  if (!gone.length) return;
+  const mesh = new InstancedMesh(r.geometries.get('box')!, r.itemMaterial, gone.length);
+  mesh.frustumCulled = false;
+  mesh.userData = { type: 'items', entries: [] };
+  const keys: string[] = [];
+  const targets: ItemTransform[] = [];
+  gone.forEach(([k, t], i) => {
+    r._tmpMatrix.compose(t.p, r._tmpQuat.identity(), t.s);
+    mesh.setMatrixAt(i, r._tmpMatrix);
+    keys.push(k);
+    targets.push({ p: t.p, s: t.s });
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  r.root.add(mesh);
+  r.disposables.push(mesh);
+  r.itemMeshes.push({ mesh, keys, targets, ghost: false, leaving: true });
+}
+
+/**
+ * Move the item boxes part way (`k` from 0 to 1) from their previous
+ * transforms to their targets. New items grow in place; leaving items shrink away.
+ */
+export function tweenItems(r: R, from: Map<string, ItemTransform>, k: number) {
+  const p = r._tmpPos;
+  const s = r._tmpScale;
+  for (const { mesh, keys, targets, leaving } of r.itemMeshes) {
+    keys.forEach((key, i) => {
+      const t = targets[i];
+      const f = from.get(key);
+      if (leaving) {
+        p.copy(t.p);
+        s.copy(t.s).multiplyScalar(Math.max(1 - k, 1e-3));
+      } else if (f) {
+        p.lerpVectors(f.p, t.p, k);
+        s.lerpVectors(f.s, t.s, k);
+      } else {
+        p.copy(t.p);
+        s.copy(t.s).multiplyScalar(Math.max(k, 1e-3));
+      }
+      r._tmpMatrix.compose(p, r._tmpQuat.identity(), s);
+      mesh.setMatrixAt(i, r._tmpMatrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (leaving && k >= 1) mesh.visible = false;
+  }
+}
+
+/**
+ * Whether a node's items (queue slots, stack frames, tree nodes) stand at a
+ * right angle on top of its base box: an `orthogonal` queue, stack or tree,
+ * and only under the perspective camera (the top view would show just their
+ * edges). The base box itself always lies flat on the layer plane.
  */
 export function isUpright(r: R, n: PositionedNode) {
   return Boolean(n.orthogonal) && r.camera === r.persp;

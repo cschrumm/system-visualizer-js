@@ -7,7 +7,7 @@ import { treeEngine } from './engines/tree.js';
 import { gridEngine, manualEngine, forceEngine } from './engines/simple.js';
 import { orthogonalRouter } from './routing/orthogonal.js';
 import { straightRouter, polylineRouter } from './routing/straight.js';
-import { isStackOrQueueKind } from './micro/kinds.js';
+import { canStandUpright } from './micro/kinds.js';
 
 export { layeredEngine, treeEngine, gridEngine, manualEngine, forceEngine, orthogonalRouter, straightRouter, polylineRouter };
 export { layeredLayout } from './engines/layered.js';
@@ -19,7 +19,7 @@ export { resolveNodeStyle, resolveEdgeStyle } from './style.js';
 export * from './micro/index.js';
 
 import type { LayoutGraph, LayoutOptions, LayoutResult, RouteRequest } from './types.js';
-import type { PositionedItem, PositionedNode, PositionedScene } from './scene.js';
+import type { PositionedItem, PositionedNode, PositionedScene, ResolvedNodeStyle } from './scene.js';
 import type { GroupModel, NodeModel } from '../model/normalize.js';
 import type { SystemGraph } from '../model/graph.js';
 import type { Registry } from '../registry.js';
@@ -73,14 +73,15 @@ export function resolveLayoutOptions(...layers: (Partial<LayoutOptions> | Record
 
 /**
  * Size of a node: explicit dimensions, else the kind's micro layout, else kind defaults.
+ * @param orthogonal  the node stands its items upright (see {@link canStandUpright})
  */
-export function computeNodeSize(node: NodeModel, registry: Registry, options: LayoutOptions) {
+export function computeNodeSize(node: NodeModel, registry: Registry, options: LayoutOptions, orthogonal = false) {
   const kind = registry.getKind(node.kind);
   if (kind.layout) {
-    const r = kind.layout(node, { kind, options, registry });
-    return { width: node.width ?? r.width, height: node.height ?? r.height, depth: node.depth ?? r.depth ?? kind.depth ?? 24, items: r.items ?? [], meta: r.meta ?? {} };
+    const r = kind.layout(node, { kind, options, registry, orthogonal });
+    return { width: node.width ?? r.width, height: node.height ?? r.height, depth: node.depth ?? r.depth ?? kind.depth ?? 24, items: r.items ?? [], meta: r.meta ?? {}, rise: r.rise ?? 0 };
   }
-  return { width: node.width ?? kind.width ?? 110, height: node.height ?? kind.height ?? 48, depth: node.depth ?? kind.depth ?? 24, items: [] as PositionedItem[], meta: {} };
+  return { width: node.width ?? kind.width ?? 110, height: node.height ?? kind.height ?? 48, depth: node.depth ?? kind.depth ?? 24, items: [] as PositionedItem[], meta: {}, rise: 0 };
 }
 
 export interface LayoutContext {
@@ -92,7 +93,7 @@ export interface LayoutContext {
 }
 
 /** Size and position (relative to its container) of a laid-out member. */
-type Placed = { rel: { x: number, y: number }, width: number, height: number, depth: number, items: PositionedItem[], meta: Record<string, any> };
+type Placed = { rel: { x: number, y: number }, width: number, height: number, depth: number, items: PositionedItem[], meta: Record<string, any>, rise?: number };
 /** Absolute (top-down) placement of a member. */
 type Abs = { x: number, y: number, z: number, width: number, height: number, depth: number, layer: string };
 type Container = { result: LayoutResult, options: LayoutOptions, origin: { x: number, y: number } };
@@ -115,6 +116,15 @@ export async function runLayout(graph: SystemGraph, ctx: LayoutContext): Promise
 
   const placed = new Map<string, Placed>();
   const containers = new Map<string, Container>();
+  const styles = graph.styles ?? {};
+  const nodeStyles = new Map<string, ResolvedNodeStyle>();
+  const styleOf = (node: NodeModel) => {
+    let style = nodeStyles.get(node.id);
+    if (!style) nodeStyles.set(node.id, (style = resolveNodeStyle(node, registry.getKind(node.kind), theme, styles)));
+    return style;
+  };
+  /** only queues, stacks and trees (and kinds built on their micro layouts) can stand upright */
+  const isUpright = (node: NodeModel) => Boolean(node.orthogonal ?? (styleOf(node) as any).orthogonal) && canStandUpright(registry.getKind(node.kind));
 
   const parentOf = (id: string) => graph.element(id)?.parent ?? null;
 
@@ -142,7 +152,7 @@ export async function runLayout(graph: SystemGraph, ctx: LayoutContext): Promise
     for (const id of memberIds) {
       const node = graph.nodes.get(id);
       if (node) {
-        const size = computeNodeSize(node, registry, options);
+        const size = computeNodeSize(node, registry, options, isUpright(node));
         placed.set(id, { rel: { x: 0, y: 0 }, ...size });
         lg.nodes.push({ id, width: size.width, height: size.height, x: node.x, y: node.y, pinned: node.pinned, ports: node.ports, weight: (node as any).weight, data: node });
         continue;
@@ -236,16 +246,26 @@ export async function runLayout(graph: SystemGraph, ctx: LayoutContext): Promise
     }
   }
 
+  // ---- layer elevations: upright items must not reach into the layer above
+  const upright = new Set<string>();
+  const tops = new Map<string, number>();
+  for (const [id, a] of abs) {
+    const node = graph.nodes.get(id);
+    if (!node || !isUpright(node)) continue;
+    upright.add(id);
+    tops.set(a.layer, Math.max(tops.get(a.layer) ?? 0, a.depth + ((placed.get(id) as Placed).rise ?? 0)));
+  }
+  const elevations = layerElevations(layers.map((l) => ({ id: l.id, z: elevation(l.id) })), tops, opts.layerGap);
+  for (const a of abs.values()) a.z = elevations.get(a.layer)?.z ?? a.z;
+
   // ---- scene elements
   const scene = emptyScene(opts);
   scene.revision = ctx.revision ?? 0;
-  const styles = graph.styles ?? {};
   for (const [id, a] of abs) {
     const node = graph.nodes.get(id);
     const p = placed.get(id) as Placed;
     if (node) {
-      const kind = registry.getKind(node.kind);
-      const style = resolveNodeStyle(node, kind, theme, styles);
+      const style = styleOf(node);
       const pn: PositionedNode = {
         id,
         kind: node.kind,
@@ -255,8 +275,8 @@ export async function runLayout(graph: SystemGraph, ctx: LayoutContext): Promise
         layer: a.layer,
         parent: node.parent ?? null,
         longRunning: Boolean(node.longRunning),
-        // only queues and stacks (and kinds built on their micro layouts) can stand upright
-        orthogonal: Boolean(node.orthogonal ?? (style as any).orthogonal) && isStackOrQueueKind(kind),
+        orthogonal: upright.has(id),
+        rise: upright.has(id) ? p.rise ?? 0 : 0,
         capacity: node.capacity,
         items: p.items,
         meta: p.meta,
@@ -298,7 +318,7 @@ export async function runLayout(graph: SystemGraph, ctx: LayoutContext): Promise
     }
     if (!Number.isFinite(minX)) continue;
     scene.layers.push({
-      id: l.id, label: l.label, z: elevation(l.id), order: layerIndex.get(l.id) ?? 0,
+      id: l.id, label: l.label, z: elevations.get(l.id)?.z ?? elevation(l.id), shift: elevations.get(l.id)?.shift ?? 0, order: layerIndex.get(l.id) ?? 0,
       x: (minX + maxX) / 2, y: (minY + maxY) / 2,
       width: maxX - minX + opts.padding * 2, height: maxY - minY + opts.padding * 2, data: l,
     });
@@ -397,6 +417,44 @@ export async function runLayout(graph: SystemGraph, ctx: LayoutContext): Promise
   return out;
 }
 
+/** Gap kept between the top of upright items and the layer above them. */
+export function uprightClearance(layerGap: number) {
+  return Math.max(16, 0.1 * layerGap);
+}
+
+/**
+ * Elevation of each layer: its nominal elevation, raised when the upright
+ * items on a lower layer (`tops`: their highest point above that layer's
+ * plane) would come closer to it than {@link uprightClearance}. A raise
+ * carries over to every layer above, so the spacing between them is kept.
+ * Layers sharing a nominal elevation stay on one plane.
+ *
+ * @param layers  in ascending order of nominal elevation
+ */
+export function layerElevations(layers: { id: string, z: number }[], tops: Map<string, number>, layerGap: number): Map<string, { z: number, shift: number }> {
+  const clearance = uprightClearance(layerGap);
+  const out = new Map<string, { z: number, shift: number }>();
+  let shift = 0;
+  /** highest upright point of the levels below the current one */
+  let ceiling = -Infinity;
+  let level = NaN;
+  let levelCeiling = -Infinity;
+  for (const l of layers) {
+    if (l.z !== level) {
+      ceiling = Math.max(ceiling, levelCeiling);
+      levelCeiling = -Infinity;
+      level = l.z;
+      const need = ceiling + clearance - (l.z + shift);
+      if (need > 0) shift += need;
+    }
+    const z = l.z + shift;
+    out.set(l.id, { z, shift });
+    const top = tops.get(l.id) ?? 0;
+    if (top > 0) levelCeiling = Math.max(levelCeiling, z + top);
+  }
+  return out;
+}
+
 function findPort(graph: SystemGraph, nodeId: string, portId: string) {
   return graph.nodes.get(nodeId)?.ports?.find((p) => p.id === portId);
 }
@@ -407,10 +465,15 @@ function findPort(graph: SystemGraph, nodeId: string, portId: string) {
 export function scaleScene(scene: PositionedScene, s: number): PositionedScene {
   for (const n of scene.nodes) {
     n.x *= s; n.y *= s; n.z *= s; n.width *= s; n.height *= s; n.depth *= s;
-    for (const it of n.items ?? []) { it.x *= s; it.y *= s; it.width *= s; it.height *= s; if (it.depth) it.depth *= s; }
+    if (n.rise) n.rise *= s;
+    for (const it of n.items ?? []) {
+      it.x *= s; it.y *= s; it.width *= s; it.height *= s; if (it.depth) it.depth *= s;
+      const u = it.upright;
+      if (u) { u.x *= s; u.rise *= s; u.width *= s; u.height *= s; u.depth *= s; }
+    }
   }
   for (const g of scene.groups) { g.x *= s; g.y *= s; g.z *= s; g.width *= s; g.height *= s; g.depth *= s; }
-  for (const l of scene.layers) { l.x *= s; l.y *= s; l.z *= s; l.width *= s; l.height *= s; }
+  for (const l of scene.layers) { l.x *= s; l.y *= s; l.z *= s; l.width *= s; l.height *= s; if (l.shift) l.shift *= s; }
   for (const e of scene.edges) {
     for (const p of e.points) { p.x *= s; p.y *= s; p.z *= s; }
     e.length *= s;

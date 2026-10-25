@@ -31,6 +31,7 @@ import type { RendererContext, RendererFactory, RendererInstance } from '../viz.
 import type { PositionedScene, PositionedNode } from '../layout/scene.js';
 import type { Theme } from '../theme.js';
 import type { TrafficState } from '../traffic/engine.js';
+import type { ItemTransform } from './build.js';
 
 export interface ThreeOptions {
   camera?: 'orthographic' | 'perspective';
@@ -113,6 +114,8 @@ export class ThreeRendererInstance implements RendererInstance {
   arrowGeometry: ConeGeometry;
   nodeMeshes: { mesh: InstancedMesh, ids: string[] }[];
   nodeIndex: Map<string, { mesh: InstancedMesh, index: number }>;
+  /** item boxes (queue slots, stack frames, tree nodes), with keys and targets for transitions */
+  itemMeshes: { mesh: InstancedMesh, keys: string[], targets: ItemTransform[], ghost: boolean, leaving?: boolean }[];
   labelObjects: Map<string, Object3D>;
   disposables: Object3D[];
   lastColors: Map<string, string>;
@@ -122,7 +125,7 @@ export class ThreeRendererInstance implements RendererInstance {
   _tmpQuat: Quaternion;
   _tmpScale: Vector3;
   _tmpColor: Color;
-  _tween: { from: Map<string, { x: number, y: number, z: number }>, start: number, duration: number } | null;
+  _tween: { from: Map<string, { x: number, y: number, z: number }>, items: Map<string, ItemTransform>, start: number, duration: number } | null;
   _selected: string | null;
   _hovered: string | null;
   /** nodes whose color must be recomputed even without traffic stats */
@@ -228,6 +231,7 @@ export class ThreeRendererInstance implements RendererInstance {
 
     this.nodeMeshes = [];
     this.nodeIndex = new Map();
+    this.itemMeshes = [];
     this.labelObjects = new Map();
     this.disposables = [];
     this.lastColors = new Map();
@@ -286,14 +290,20 @@ export class ThreeRendererInstance implements RendererInstance {
     const prev = this.scene;
     this.scene = scene;
     const animate = (opts.animate ?? true) && this.options.transition > 0 && prev != null;
+    // item boxes are read back from the meshes about to be rebuilt
+    const items = animate ? build.itemSnapshot(this) : null;
     if (animate) {
       const from = new Map<string, { x: number, y: number, z: number }>();
       for (const n of prev?.nodes ?? []) from.set(n.id, { x: n.x, y: n.y, z: n.z });
       for (const g of prev?.groups ?? []) from.set(g.id, { x: g.x, y: g.y, z: g.z });
-      this._tween = { from, start: -1, duration: this.options.transition };
+      this._tween = { from, items: items!, start: -1, duration: this.options.transition };
     } else this._tween = null;
     adv.applyAdvanced(this);
     build.buildScene(this, scene);
+    if (items) {
+      build.addLeavingItems(this, items);
+      build.tweenItems(this, items, 0);
+    }
     adv.placeLights(this);
     this.lastColors.clear();
     if (this.options.autoFit && (!prev || this._fitRequested)) {
@@ -344,6 +354,7 @@ export class ThreeRendererInstance implements RendererInstance {
         const z = ud.base.z + (from.z - el.z) * (1 - k);
         obj.position.copy(this._pos(x, y, z)).y += ud.lift ?? 0;
       }
+      build.tweenItems(this, tween.items, k);
       if (t >= 1) this._tween = null;
     }
     // particles

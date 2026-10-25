@@ -105,7 +105,9 @@ export const schema = {
           capacity: { type: 'integer', minimum: 0 },
           items: { type: 'array' },
           longRunning: { type: 'boolean' },
-          orthogonal: { type: 'boolean', description: 'queues and stacks: stand upright on the layer plane in the 3D perspective view' },
+          orthogonal: { type: 'boolean', description: 'queues, stacks and trees: stand the items upright on the base box in the 3D perspective view' },
+          uprightHeight: { type: 'number', minimum: 0, description: 'orthogonal items: the height they may reach before they shrink (default: layout uprightHeight, else 0.7 × layerGap)' },
+          uprightMinScale: { type: 'number', minimum: 0, maximum: 1, description: 'orthogonal items: the smallest scale they shrink to (default 0.4); past it the layers above move up' },
           material: { type: 'string', description: 'name of a material in advanced.materials' },
           ports: {
             type: 'array',
@@ -236,6 +238,8 @@ export const schema = {
         padding: { type: 'number', minimum: 0 },
         layerGap: { type: 'number', minimum: 0 },
         scale: { type: 'number', exclusiveMinimum: 0 },
+        uprightHeight: { type: 'number', minimum: 0, description: 'default for nodes\' uprightHeight' },
+        uprightMinScale: { type: 'number', minimum: 0, maximum: 1, description: 'default for nodes\' uprightMinScale' },
       },
       additionalProperties: true,
     },
@@ -302,6 +306,7 @@ export function validateModel(model: any): { valid: boolean; errors: ValidationI
     if (n.capacity != null && (!Number.isInteger(n.capacity) || n.capacity < 0)) err(`${p}.capacity`, 'capacity must be a non-negative integer');
     if (n.items != null && !Array.isArray(n.items)) err(`${p}.items`, 'items must be an array');
     if (n.orthogonal != null && typeof n.orthogonal !== 'boolean') err(`${p}.orthogonal`, 'orthogonal must be a boolean');
+    validateUpright(n, p, err);
     if (n.ports != null) {
       if (!Array.isArray(n.ports)) err(`${p}.ports`, 'ports must be an array');
       else n.ports.forEach((port: any, j: number) => {
@@ -377,6 +382,13 @@ function validateLayoutOptions(o: any, path: string, err: (path: string, message
     if (o[k] != null && (typeof o[k] !== 'number' || o[k] < 0)) err(`${path}.${k}`, `${k} must be a non-negative number`);
   }
   if (o.scale != null && (typeof o.scale !== 'number' || o.scale <= 0)) err(`${path}.scale`, 'scale must be a positive number');
+  validateUpright(o, path, err);
+}
+
+/** `uprightHeight` and `uprightMinScale`, on a node or in layout options. */
+function validateUpright(o: any, path: string, err: (path: string, message: string) => void): void {
+  if (o.uprightHeight != null && (typeof o.uprightHeight !== 'number' || o.uprightHeight < 0)) err(`${path}.uprightHeight`, 'uprightHeight must be a non-negative number');
+  if (o.uprightMinScale != null && (typeof o.uprightMinScale !== 'number' || o.uprightMinScale < 0 || o.uprightMinScale > 1)) err(`${path}.uprightMinScale`, 'uprightMinScale must be a number from 0 to 1');
 }
 
 /**

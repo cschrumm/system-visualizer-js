@@ -13,6 +13,7 @@
     { "id": "retries", "kind": "queue", "label": "retries (flat)", "layer": "services", "capacity": 6, "items": ["r1", "r2"] },
     { "id": "worker", "kind": "service", "label": "Order worker", "layer": "services", "longRunning": true },
     { "id": "frames", "kind": "stack", "label": "worker stack (upright)", "layer": "services", "items": ["main", "handle", "validate", "persist"], "orthogonal": true },
+    { "id": "routes", "kind": "tree", "label": "routing tree (upright)", "layer": "services", "items": ["api/orders", "api/orders/v2", "api/users", "jobs/retry"], "orthogonal": true },
     { "id": "db", "kind": "database", "label": "Postgres", "layer": "data", "material": "glass" },
     { "id": "redis", "kind": "cache", "label": "Redis", "layer": "data" }
   ],
@@ -23,6 +24,7 @@
     { "from": "orders", "to": "worker", "kind": "consume" },
     { "from": "worker", "to": "retries", "kind": "enqueue" },
     { "from": "worker", "to": "frames", "kind": "push" },
+    { "from": "gw", "to": "routes", "kind": "read" },
     { "from": "worker", "to": "db", "kind": "write", "material": "brushed" },
     { "from": "api", "to": "redis", "kind": "read" }
   ],

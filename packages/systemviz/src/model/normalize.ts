@@ -31,8 +31,12 @@ export interface NodeModel {
   capacity?: number;
   items?: any[];
   longRunning?: boolean;
-  /** queues and stacks: stand upright on the layer plane in the 3D perspective view */
+  /** queues, stacks and trees: stand the items upright on the base box in the 3D perspective view */
   orthogonal?: boolean;
+  /** `orthogonal` items: the height they may reach before they shrink (default: layout `uprightHeight`, else 0.7 × layerGap) */
+  uprightHeight?: number;
+  /** `orthogonal` items: the smallest scale they shrink to, 0–1 (default 0.4); past it the layers above move up */
+  uprightMinScale?: number;
   ports?: PortModel[];
   /** name of a material in `advanced.materials` */
   material?: string;

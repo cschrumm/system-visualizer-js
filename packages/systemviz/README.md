@@ -151,9 +151,11 @@ JSON is the canonical format; the DSL compiles to it.
   text or an object in one call and reports `line:column` or a model path.
 - `advanced` accepts every three.js light and mesh material class with its
   scalar properties (colors, numbers, booleans, enums such as `side=double`).
-- `orthogonal: true` on a queue or stack stands its frames or slots upright on
-  top of the base box in the 3D perspective view. `capacity` is optional; without
-  it the node sizes to its items.
+- `orthogonal: true` on a queue, stack or tree stands its items upright on a
+  fixed base box in the 3D perspective view. Stacks pop from the top, queues
+  dequeue from the bottom, and trees grow upward. Tall columns shrink their items
+  (`uprightHeight`, `uprightMinScale`), and past that the layers above move up.
+  `capacity` is optional; without it the node sizes to its items.
 - The three.js camera keeps the user's view through relayouts, live updates,
   resizes, layer changes and camera switches; only `fit()` reframes it.
 

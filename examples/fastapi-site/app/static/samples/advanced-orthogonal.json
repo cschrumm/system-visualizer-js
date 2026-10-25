@@ -29,8 +29,8 @@
     { "from": "api", "to": "redis", "kind": "read" }
   ],
   "layout": { "engine": "layered", "direction": "DOWN", "nodeGap": 50, "rankGap": 80, "layerGap": 180 },
-  "view": { "picking": true },
   "advanced": {
+    "flags": { "picking": true },
     "lights": [
       { "name": "sun", "intensity": 1.6, "x": -300 },
       { "type": "HemisphereLight", "name": "sky", "color": "lightskyblue", "groundColor": "#3b2f2f", "intensity": 0.6 },

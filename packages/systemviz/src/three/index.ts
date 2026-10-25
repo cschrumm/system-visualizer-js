@@ -17,7 +17,7 @@ import {
 } from 'three';
 import { defaultColorizeNode } from '../theme.js';
 import { easeInOutCubic, clamp } from '../util/math.js';
-import { resolveAdvanced } from '../model/advanced.js';
+import { resolveAdvanced, FLAG_DEFAULTS } from '../model/advanced.js';
 import * as adv from './advanced.js';
 import * as build from './build.js';
 import * as cam from './camera.js';
@@ -52,7 +52,7 @@ export interface ThreeOptions {
   pixelRatio?: number;
   antialias?: boolean;
   interactive?: boolean;
-  /** click flies the camera to a node, Escape goes back; defaults to the model's `view.picking` */
+  /** click flies the camera to a node, Escape goes back; defaults to the model's `advanced.flags.picking` (on) */
   picking?: boolean;
   maxParticles?: number;
   autoFit?: boolean;
@@ -340,7 +340,7 @@ export class ThreeRendererInstance implements RendererInstance {
           if (!from) return;
           build.setNodeMatrix(this, mesh, i, n, from.x + (n.x - from.x) * k, from.y + (n.y - from.y) * k, from.z + (n.z - from.z) * k);
         });
-        mesh.instanceMatrix.needsUpdate = true;
+        build.instancesMoved(mesh);
       }
       for (const obj of this.disposables) {
         const ud = obj.userData;
@@ -424,9 +424,22 @@ export class ThreeRendererInstance implements RendererInstance {
     return cam.clearPicks(this);
   }
 
-  /** Whether click-to-focus / Escape-to-go-back is on. */
-  get picking() {
-    return this.options.picking ?? Boolean(this.ctx.viz?.graph?.meta?.view?.picking);
+  /**
+   * The node under a point of the canvas, given in normalized device
+   * coordinates (-1 to 1, y up), or null. Clicks pick with this.
+   */
+  pickAt(x: number, y: number): string | null {
+    return input.pickAt(this, x, y);
+  }
+
+  /**
+   * Whether click-to-focus / Escape-to-go-back is on: the `picking` option,
+   * else the model's `advanced.flags.picking`, else its older `view.picking`,
+   * else on.
+   */
+  get picking(): boolean {
+    const meta = this.ctx.viz?.graph?.meta;
+    return this.options.picking ?? meta?.advanced?.flags?.picking ?? meta?.view?.picking ?? FLAG_DEFAULTS.picking;
   }
 
   resize() {
@@ -494,7 +507,7 @@ export class ThreeRendererInstance implements RendererInstance {
             mesh.setMatrixAt(i, this._tmpMatrix);
           } else build.setNodeMatrix(this, mesh, i, n, n.x, n.y, n.z);
         });
-        mesh.instanceMatrix.needsUpdate = true;
+        build.instancesMoved(mesh);
       }
     }
   }

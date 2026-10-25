@@ -64,7 +64,7 @@ api -> db material=matte`;
     expect(m.advanced.materials).toEqual([{ type: 'PhongMaterial', name: 'a', shininess: 5 }]);
   });
   it('reports unknown statements, types and names with line numbers', () => {
-    expect(() => parse('advanced {\n  fog density=1\n}')).toThrow(/Expected "lights", "materials" or "shadow".*line 2/);
+    expect(() => parse('advanced {\n  fog density=1\n}')).toThrow(/Expected "lights", "materials", "shadow" or "flags".*line 2/);
     expect(() => parse('advanced {\n  lights {\n    LaserLight x\n  }\n}')).toThrow(DslError);
     expect(() => parse('advanced {\n  materials {\n    glass shininess=1\n  }\n}')).toThrow(/Unknown material type or name "glass".*line 3/);
     expect(() => parse('advanced {\n  lights { phong p }\n}')).toThrow(/Unknown light/);

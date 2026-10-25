@@ -18,6 +18,7 @@ Contents
    4. [Settings, values and enums](#44-settings-values-and-enums)
    5. [Shadows](#45-shadows)
    6. [What is not supported](#46-what-is-not-supported)
+   7. [Flags](#47-flags)
 5. [Orthogonal queues, stacks and trees](#5-orthogonal-queues-stacks-and-trees)
 6. [Pick navigation](#6-pick-navigation)
 7. [Validation](#7-validation)
@@ -74,8 +75,8 @@ text is `.sv`.
 | group / box | `group\|box <id> ["label"] [layout attrs] [collapsed] [@layer] { ... }` | `groups[]` |
 | style | `style <selector> key=value ...` | `styles{}` |
 | layout | `layout engine=.. dir=.. routing=.. strategy=.. nodeGap=.. rankGap=.. edgeGap=.. padding=.. layerGap=.. scale=..` | `layout{}` |
-| view | `view [picking]` | `view{}` |
-| advanced | `advanced { lights { ... } materials { ... } shadow [attrs] }` | `advanced{}` |
+| view | `view [picking]` (older spelling of `flags picking`) | `view{}` |
+| advanced | `advanced { lights { ... } materials { ... } shadow [attrs] flags [attrs] }` | `advanced{}` |
 
 Built-in node kinds are `service`, `database`, `cache`, `client`, `external`,
 `gateway`, `function`, `storage`, `queue`, `topic` (`bus`), `stack`, `tree` and
@@ -94,11 +95,11 @@ properties that the advanced features use are `material` (nodes and edges),
 
 ## 4. The `advanced` block
 
-`advanced` controls how the **three.js renderer** lights and shades the scene.
-The SVG renderer ignores it. There is one block per model; if a model has
-several, their entries merge. Without the block a scene gets the defaults:
-two preconfigured lights (`ambient` and the directional `sun`), Lambert-shaded
-nodes and no shadows.
+`advanced` controls how the **three.js renderer** lights and shades the scene,
+and holds its viewer switches (`flags`). The SVG renderer ignores it. There is
+one block per model; if a model has several, their entries merge. Without the
+block a scene gets the defaults: two preconfigured lights (`ambient` and the
+directional `sun`), Lambert-shaded nodes, no shadows, and picking on.
 
 The model stores only what you wrote. `resolveAdvanced(model.advanced)`
 (exported from `systemviz`) returns the block with every default filled in,
@@ -117,6 +118,7 @@ advanced {
     <name> [key=value | flag ...]                # change a material declared earlier
   }
   shadow [key=value | flag ...]                  # turn shadows on and set the shadow settings
+  flags [name | name=true | name=false ...]      # viewer switches (section 4.7)
 }
 ```
 
@@ -305,6 +307,30 @@ to the scene after every layout.
 - **Object properties.** `envMapRotation`, `clippingPlanes` and
   `iridescenceThicknessRange` are not scalars and are not accepted.
 
+### 4.7 Flags
+
+`flags` holds on/off switches for the viewer. A bare name turns a flag on, and
+`name=false` turns it off. In JSON the flags form an object under
+`advanced.flags`. There is one flag:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `picking` | `true` | clicking a node flies the camera to it, and Escape goes back ([section 6](#6-pick-navigation)) |
+
+```sv
+advanced {
+  flags picking=false   # clicks only select; the camera stays put
+}
+```
+
+```json
+{ "nodes": [{ "id": "api" }], "advanced": { "flags": { "picking": false } } }
+```
+
+An unknown flag name, or a value that is not a boolean, is a validation error.
+`resolveAdvanced(model.advanced).flags` returns the flags with the defaults
+filled in.
+
 ---
 
 ## 5. Orthogonal queues, stacks and trees
@@ -388,12 +414,25 @@ side by side.
 
 ## 6. Pick navigation
 
-`view picking` (JSON `"view": { "picking": true }`) lets the user click a
-node to fly the camera to it. The top view centers and zooms on the node, and
-the perspective camera keeps its direction and moves closer. Each pick is
-pushed onto a list. **Escape** goes back to the previous pick, and from the
-first pick back to the overview. From code, use `viz.focus(id)` and
-`viz.unfocus()`.
+Picking is **on by default**: clicking a node flies the camera to it. The top
+view centers and zooms on the node, and the perspective camera keeps its
+direction and moves closer. Clicking an upright stack, queue or tree column
+picks the node it stands on. Each pick is pushed onto a list. **Escape** goes
+back to the previous pick, and from the first pick back to the overview. A
+click that ends an orbit drag does not pick. From code, use `viz.focus(id)`
+and `viz.unfocus()`, which work whether picking is on or off.
+
+Turn it off with the `picking` flag ([section 4.7](#47-flags)):
+
+| Where | DSL | JSON |
+|---|---|---|
+| the model | `advanced { flags picking=false }` | `"advanced": { "flags": { "picking": false } }` |
+| older spelling | `view picking=false` | `"view": { "picking": false }` |
+| one renderer | | `threeRenderer({ picking: false })` |
+
+The renderer option wins over the model. In the model, `advanced.flags.picking`
+wins over the older `view.picking`. With picking off, a click still selects
+the node (the `select` event) but leaves the camera alone.
 
 ---
 
@@ -468,6 +507,8 @@ The schema's coverage of the advanced features:
   `type` is checked as a directional light (the `sun`).
 - `$defs/color` describes the accepted color forms.
 - `advanced.shadow` lists the shadow settings.
+- `advanced.flags` lists the viewer flags (`picking`, a boolean that defaults
+  to `true`), with `additionalProperties: false`.
 - `nodes[].orthogonal` is a boolean; `uprightHeight` is a non-negative
   number and `uprightMinScale` a number from 0 to 1.
 
@@ -612,7 +653,6 @@ the primitives get a toon material. View it with the perspective camera.
 # Example 3: orthogonal queues and stacks
 layer services z=0 "Services"
 layout engine=layered dir=right nodeGap=60 rankGap=90
-view picking
 
 advanced {
   materials {
@@ -697,8 +737,8 @@ with `validate()`.
     { "from": "api", "to": "db", "kind": "write", "material": "steel" }
   ],
   "styles": { "stack": { "orthogonal": true }, "write": { "width": 3 } },
-  "view": { "picking": true },
   "advanced": {
+    "flags": { "picking": true },
     "lights": [
       { "name": "sun", "intensity": 1.8, "castShadow": true },
       { "name": "ambient", "enabled": false },

@@ -260,7 +260,8 @@
       "type": "object",
       "properties": {
         "picking": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "older spelling of advanced.flags.picking, which wins when both are set"
         }
       },
       "additionalProperties": true
@@ -3562,6 +3563,18 @@
             }
           },
           "additionalProperties": true
+        },
+        "flags": {
+          "type": "object",
+          "description": "viewer switches",
+          "properties": {
+            "picking": {
+              "type": "boolean",
+              "default": true,
+              "description": "click a node to fly the camera to it, Escape to go back"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": true

@@ -168,7 +168,12 @@ export const DEFAULT_LIGHTS = [
 
 export const SHADOW_DEFAULTS = { enabled: false, type: 'pcf', mapSize: 2048, bias: -0.0005, normalBias: 0.02, radius: 4, opacity: 0.25, receivers: 'layers' };
 
-export const ADVANCED_DEFAULTS = { lights: DEFAULT_LIGHTS, materials: [], shadow: SHADOW_DEFAULTS };
+/** Viewer switches in `advanced.flags`: `picking` (click flies to a node, Escape goes back). */
+export const FLAG_DEFAULTS = { picking: true };
+/** The flags `advanced.flags` accepts. */
+export const FLAG_NAMES = Object.keys(FLAG_DEFAULTS) as (keyof typeof FLAG_DEFAULTS)[];
+
+export const ADVANCED_DEFAULTS = { lights: DEFAULT_LIGHTS, materials: [], shadow: SHADOW_DEFAULTS, flags: FLAG_DEFAULTS };
 
 const ALIASES: Record<string, string> = {};
 for (const t of [...LIGHT_TYPES, ...MATERIAL_TYPES]) {
@@ -213,6 +218,7 @@ export function resolveAdvanced(advanced?: any): {
   lights: Record<string, any>[];
   materials: Record<string, any>[];
   shadow: typeof SHADOW_DEFAULTS & Record<string, any>;
+  flags: typeof FLAG_DEFAULTS;
 } {
   const a = advanced ?? {};
   const lightDefaults: Record<string, Record<string, any>> = LIGHT_DEFAULTS;
@@ -223,5 +229,5 @@ export function resolveAdvanced(advanced?: any): {
   const materials = mergeByName([], canonical(a.materials))
     .filter((m) => m.enabled !== false && materialDefaults[m.type])
     .map((m) => ({ ...materialDefaults[m.type], ...m }));
-  return { lights, materials, shadow: { ...SHADOW_DEFAULTS, ...(a.shadow ?? {}) } };
+  return { lights, materials, shadow: { ...SHADOW_DEFAULTS, ...(a.shadow ?? {}) }, flags: { ...FLAG_DEFAULTS, ...(a.flags ?? {}) } };
 }

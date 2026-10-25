@@ -67,6 +67,7 @@ export function stringify(model: any): string {
       const { enabled, ...attrs } = adv.shadow;
       body.push(`  shadow${enabled === true ? '' : ' enabled=false'}${explicit(attrs)}`);
     }
+    if (adv.flags && typeof adv.flags === 'object' && Object.keys(adv.flags).length) body.push(`  flags${explicit(adv.flags)}`);
     if (body.length) lines.push('advanced {', ...body, '}');
   }
   const nodeSkip = new Set(['id', 'kind', 'label', 'layer', 'parent', 'style', 'ports', 'items']);

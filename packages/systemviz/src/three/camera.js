@@ -14,6 +14,13 @@ import { markPicked } from './input.js';
 /** @typedef {import('three').Object3D} Object3D */
 
 /**
+ * Offset of the top view from the point it looks at. The camera sits a hair to the
+ * +z side of straight overhead, so the view direction never lines up with the +y up
+ * vector: screen-up is then -z, and OrbitControls starts on a defined azimuth.
+ */
+export const TOP_VIEW = new Vector3(0, 2000, 0.02);
+
+/**
  * Frame the whole scene with both cameras; also forgets the user's own view.
  * @param {R} r
  */
@@ -72,7 +79,7 @@ export function homeView(r) {
   const offset = dist * Math.SQRT1_2;
   return {
     target,
-    ortho: target.clone().add(new Vector3(0, 2000, 0)),
+    ortho: target.clone().add(TOP_VIEW),
     persp: target.clone().add(new Vector3(0, offset, offset)),
   };
 }
@@ -163,12 +170,14 @@ export function focusCamera(r, pick, animate = true) {
   const extent = size * 4;
   const target = r._pos(pick.x, pick.y, pick.z);
   pick.world = target.clone();
+  // both cameras keep the angle the user orbited to
+  const dir = r.camera.position.clone().sub(r.controls?.target ?? r._camTarget);
   if (r.camera === r.ortho) {
     const zoom = Math.max(1, Math.min(r.ortho.right - r.ortho.left, r.ortho.top - r.ortho.bottom) / extent);
-    moveCamera(r, target, target.clone().add(new Vector3(0, 2000, 0)), zoom, animate);
+    if (dir.lengthSq() < 1e-6) dir.copy(TOP_VIEW);
+    moveCamera(r, target, target.clone().add(dir.normalize().multiplyScalar(TOP_VIEW.length())), zoom, animate);
     return;
   }
-  const dir = r.persp.position.clone().sub(r.controls?.target ?? r._camTarget);
   if (dir.lengthSq() < 1e-6) dir.set(0, 0.75, 0.75);
   const dist = extent / 2 / Math.tan((r.persp.fov * Math.PI) / 360);
   moveCamera(r, target, target.clone().add(dir.normalize().multiplyScalar(dist)), r.persp.zoom, animate);
@@ -317,8 +326,11 @@ export async function setupControls(r) {
   }
   if (!Controls || !r.domElement) return;
   r.controls = new Controls(r.camera, r.domElement);
+  // the feel of the three.js OrbitControls demos: drags keep gliding briefly after release
   r.controls.enableDamping = true;
-  r.controls.dampingFactor = 0.1;
+  r.controls.dampingFactor = 0.08;
+  r.controls.rotateSpeed = 0.8;
+  r.controls.zoomSpeed = 0.9;
   // the controls swivel around the point the camera looks at (the origin or the pick);
   // panning would move that point, so it is opt-in
   r.controls.enablePan = Boolean(r.options.pan);

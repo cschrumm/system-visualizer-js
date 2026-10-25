@@ -178,4 +178,23 @@ describe('camera pivot', () => {
     await Promise.resolve();
     expect(r.controls.enablePan).toBe(true);
   });
+  it('the top view orbits around the vertical (+y) axis, with -z at the top of the screen', async () => {
+    const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+    const { r, c } = await setup(demoModel(), { controls: OrbitControls });
+    await Promise.resolve();
+    expect(r.ortho.up.toArray()).toEqual([0, 1, 0]);
+    const screenUp = (cam) => cam.up.clone().applyQuaternion(cam.quaternion);
+    expect(screenUp(r.ortho).z).toBeCloseTo(-1, 3);
+    // an up/down drag tilts the camera down from overhead...
+    const height = r.ortho.position.y - r.controls.target.y;
+    r.controls.rotateUp(-Math.PI / 4);
+    c.advance(1000);
+    const tilted = r.ortho.position.y - r.controls.target.y;
+    expect(tilted).toBeLessThan(height * 0.8);
+    // ...and a left/right drag swings it around the vertical, keeping its height
+    r.controls.rotateLeft(Math.PI / 2);
+    c.advance(1000);
+    expect(Math.abs(r.ortho.position.y - r.controls.target.y - tilted)).toBeLessThan(tilted * 0.01);
+    expect(Math.abs(r.ortho.position.x - r.controls.target.x)).toBeGreaterThan(height * 0.5);
+  });
 });

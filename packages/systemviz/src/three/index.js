@@ -117,8 +117,9 @@ export class ThreeRendererInstance {
     this.width = width;
     this.height = height;
     this.ortho = new OrthographicCamera(-width / 2, width / 2, height / 2, -height / 2, -5000, 5000);
-    this.ortho.position.set(0, 1000, 0);
-    this.ortho.up.set(0, 0, -1);
+    // both cameras keep three's default +y up: OrbitControls swivels around the up axis,
+    // so left/right drags spin the scene around the vertical and up/down tilts it
+    this.ortho.position.copy(cam.TOP_VIEW).multiplyScalar(0.5);
     this.ortho.lookAt(0, 0, 0);
     this.persp = new PerspectiveCamera(45, width / height, 1, 20000);
     this.persp.position.set(0, 900, 900);

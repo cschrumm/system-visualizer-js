@@ -40,6 +40,8 @@ export function setupPicking(r, el) {
   };
   let last = 0;
   el.addEventListener('pointermove', (e) => {
+    // no hover raycasts while a button is down: the drag orbits the camera, keep it smooth
+    if (e.buttons) return;
     const now = performance.now();
     if (now - last < 40) return;
     last = now;

@@ -12,7 +12,8 @@ export type DslIssue = { path: string; message: string; line?: number; column?: 
  * errors come back as one issue with `line` and `column`; the parsed model is
  * then checked with `validateModel()` (references, light and material
  * properties, ...), whose issues carry a `path` such as `nodes[2].capacity`.
- * Text starting with `{` is read as a JSON model.
+ * Text starting with `{` is read as a JSON model. With `strict: true` typos and
+ * dangling references are reported too (see `ParseOptions.strict`).
  */
 export function validate(
   input: string | Record<string, any>,
@@ -41,7 +42,7 @@ export function validate(
       }
     }
   }
-  const { valid, errors } = validateModel(model);
+  const { valid, errors } = validateModel(model, { strict: options.strict, registry: options.registry });
   return { valid, errors, model, format };
 }
 

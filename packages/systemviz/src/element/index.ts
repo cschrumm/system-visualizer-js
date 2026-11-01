@@ -2,7 +2,7 @@
 import { createSystemViz } from '../viz.js';
 import { parse } from '../dsl/index.js';
 import { svgRenderer } from '../svg/index.js';
-import type { SystemViz, RendererFactory } from '../viz.js';
+import type { SystemViz, RendererFactory, LoadOptions } from '../viz.js';
 
 /**
  * `<system-viz>` custom element.
@@ -126,10 +126,10 @@ export class SystemVizElement extends Base {
     this.viz = null;
   }
 
-  /** Load a model or DSL text programmatically. */
-  async load(model: any) {
+  /** Load a model object, JSON text or DSL text programmatically (see `SystemViz.load`). */
+  async load(model: any, options?: LoadOptions) {
     if (!this.viz) await this.loaded;
-    return this.viz?.load(typeof model === 'string' ? parse(model) : model);
+    return this.viz?.load(model, options);
   }
 }
 

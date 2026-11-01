@@ -2,6 +2,8 @@
 import { LIGHT_TYPES, MATERIAL_TYPES, SHADOW_TYPES, DEFAULT_LIGHTS, LIGHT_PROPERTIES, MATERIAL_PROPERTIES, TEXTURE_PROPERTIES, UNSUPPORTED_MATERIALS, ENUM_VALUES, FLAG_NAMES, canonicalType } from './advanced.js';
 import type { PropertyKind } from './advanced.js';
 import { CSS_COLORS, isColorValue } from '../util/color.js';
+import { strictIssues } from './strict.js';
+import type { StrictRegistry } from './strict.js';
 
 export { isColorValue };
 
@@ -256,13 +258,25 @@ export const schema = {
 
 export type ValidationIssue = { path: string; message: string };
 
+export interface ValidateOptions {
+  /**
+   * also report typos and dangling references the open format allows: unknown
+   * properties (with a "did you mean" hint), `undefined` values, unregistered
+   * node and edge kinds, and layer references when no layers are declared.
+   * Keys starting with `x-` or `_`, and `description`, `data`, `meta`, are always accepted
+   */
+  strict?: boolean;
+  /** kinds to accept in strict mode (default: the built-in kinds) */
+  registry?: StrictRegistry;
+}
+
 /**
  * Validate a model against the published schema's constraints.
  * This is a hand-written validator covering every constraint expressed in
  * {@link schema} plus referential integrity (edge endpoints, group children,
  * layer references), so no JSON Schema library is needed at runtime.
  */
-export function validateModel(model: any): { valid: boolean; errors: ValidationIssue[] } {
+export function validateModel(model: any, options: ValidateOptions = {}): { valid: boolean; errors: ValidationIssue[] } {
   const errors: ValidationIssue[] = [];
   const err = (path: string, message: string): void => {
     errors.push({ path, message });
@@ -377,6 +391,7 @@ export function validateModel(model: any): { valid: boolean; errors: ValidationI
   }
   if (model.styles != null && (typeof model.styles !== 'object' || Array.isArray(model.styles))) err('styles', 'styles must be an object');
   validateAdvanced(model, err);
+  if (options.strict) errors.push(...strictIssues(model, { registry: options.registry }));
 
   return { valid: errors.length === 0, errors };
 }

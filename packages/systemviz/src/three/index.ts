@@ -23,6 +23,7 @@ import * as build from './build.js';
 import * as cam from './camera.js';
 import * as input from './input.js';
 import { SHAPES, geometryFor } from './geometry.js';
+import { isCanvas } from '../util/dom.js';
 
 export { makeLabelSprite } from './labels.js';
 
@@ -42,7 +43,10 @@ export interface ThreeOptions {
    * the scene origin (0, 0) or the picked node
    */
   pan?: boolean;
-  /** inject a custom renderer (e.g. WebGPURenderer) */
+  /**
+   * inject a custom renderer (e.g. WebGPURenderer). Receives the `<canvas>` when the
+   * visualization was created on one, else `undefined` (the renderer makes its own canvas)
+   */
   createRenderer?: (canvas: HTMLCanvasElement | undefined) => any;
   labels?: 'sprite' | 'none' | ((node: PositionedNode, theme: Theme) => Object3D | null);
   layerPlanes?: boolean;
@@ -103,6 +107,10 @@ export class ThreeRendererInstance implements RendererInstance {
   controls: any;
   _removeKeyListener: (() => void) | undefined;
   domElement: HTMLCanvasElement | null;
+  /** true when the canvas was supplied by the caller (`createSystemViz(canvas, ...)`): it is drawn into, never restyled or removed */
+  ownsCanvas: boolean;
+  /** resizes also set the canvas' CSS size (see the constructor) */
+  _pinCanvasStyle = false;
   _ro?: ResizeObserver;
   geometries: Map<string, BufferGeometry>;
   nodeMaterial: MeshLambertMaterial;
@@ -173,8 +181,10 @@ export class ThreeRendererInstance implements RendererInstance {
     this.isolated = null;
     this.layerOpacity = new Map();
 
-    const width = ctx.container?.clientWidth || 800;
-    const height = ctx.container?.clientHeight || 600;
+    const userCanvas = isCanvas(ctx.container) ? ctx.container : undefined;
+    // a canvas that is not laid out yet (clientWidth 0) falls back to its width/height attributes
+    const width = ctx.container?.clientWidth || userCanvas?.width || 800;
+    const height = ctx.container?.clientHeight || userCanvas?.height || 600;
     this.width = width;
     this.height = height;
     this.ortho = new OrthographicCamera(-width / 2, width / 2, height / 2, -height / 2, -5000, 5000);
@@ -195,13 +205,22 @@ export class ThreeRendererInstance implements RendererInstance {
     this.controls = null;
     this._removeKeyListener = undefined;
     this.domElement = null;
+    this.ownsCanvas = false;
     if (ctx.container) {
       const create = this.options.createRenderer ?? ((canvas: HTMLCanvasElement | undefined) => new WebGLRenderer({ canvas, antialias: this.options.antialias ?? true, alpha: this.options.alpha ?? false }));
-      this.renderer = create(undefined);
+      this.renderer = create(userCanvas);
       this.renderer.setPixelRatio?.(this.options.pixelRatio ?? (typeof devicePixelRatio === 'number' ? Math.min(2, devicePixelRatio) : 1));
-      this.renderer.setSize?.(width, height, false);
-      this.domElement = this.renderer.domElement;
-      if (this.domElement) {
+      // a caller's canvas sized only by its width/height attributes (no CSS size) would grow on every
+      // resize once the pixel ratio enlarges its backing store, so its CSS size is pinned instead
+      this._pinCanvasStyle = userCanvas != null && userCanvas.clientWidth === userCanvas.width && userCanvas.clientHeight === userCanvas.height;
+      this.renderer.setSize?.(width, height, this._pinCanvasStyle);
+      this.domElement = this.renderer.domElement ?? userCanvas ?? null;
+      // the caller's canvas keeps its styles and its place in the page
+      this.ownsCanvas = userCanvas != null;
+      if (userCanvas && this.domElement !== userCanvas) {
+        console.warn('systemviz: the custom renderer ignored the <canvas> passed to createSystemViz (createRenderer receives it as its argument); its own canvas is not attached');
+      }
+      if (this.domElement && !this.ownsCanvas) {
         this.domElement.style.width = '100%';
         this.domElement.style.height = '100%';
         this.domElement.style.display = 'block';
@@ -528,7 +547,7 @@ export class ThreeRendererInstance implements RendererInstance {
     for (const obj of [...this.lights.children]) (obj as { dispose?: () => void }).dispose?.();
     this.controls?.dispose?.();
     this.renderer?.dispose?.();
-    this.domElement?.remove();
+    if (!this.ownsCanvas) this.domElement?.remove();
     this.domElement = null;
     this.scene = null;
   }

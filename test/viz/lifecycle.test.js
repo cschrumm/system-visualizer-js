@@ -96,10 +96,6 @@ describe('SystemViz', () => {
     expect(viz.scene.nodeById.get('fn')).toMatchObject({ width: 80, style: { shape: 'hexagon', color: '#abcdef' } });
     viz.dispose();
   });
-  it('rejects DSL strings with a helpful error', async () => {
-    const viz = createSystemViz(null, { clock: 'manual' });
-    await expect(viz.load('service a')).rejects.toThrow(/systemviz\/dsl/);
-  });
   it('installs plugins', async () => {
     const { createRegistry } = await import('systemviz');
     const registry = createRegistry();

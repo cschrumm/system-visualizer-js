@@ -9,6 +9,8 @@ import { TrafficEngine } from './traffic/engine.js';
 import { createSource, installBuiltinSources } from './adapters/index.js';
 import { svgRenderer, renderToString } from './svg/index.js';
 import { canStandUpright } from './layout/micro/kinds.js';
+import { isCanvas } from './util/dom.js';
+import { validateModel, ModelError } from './model/schema.js';
 
 import type { PositionedScene, PositionedNode } from './layout/scene.js';
 import type { LayoutOptions } from './layout/types.js';
@@ -17,8 +19,15 @@ import type { Theme } from './theme.js';
 import type { Registry } from './registry.js';
 import type { StructuralEvent } from './model/graph.js';
 
+/**
+ * Where a visualization renders: a container element the renderer mounts into,
+ * or a `<canvas>` the renderer draws into directly (three.js renderer only).
+ */
+export type VizContainer = HTMLElement | HTMLCanvasElement;
+
 export interface RendererContext {
-  container: HTMLElement | null;
+  /** the element passed to `createSystemViz`; renderers must not append children to a `<canvas>` */
+  container: VizContainer | null;
   viz: SystemViz;
   theme: Theme;
   registry: Registry;
@@ -69,6 +78,21 @@ export interface VizOptions {
   plugins?: boolean;
 }
 
+export interface LoadOptions {
+  /**
+   * how to read a string model: `'auto'` (default) picks JSON when the text starts
+   * with `{`, otherwise DSL; `'json'` and `'dsl'` force one reader
+   */
+  format?: 'auto' | 'json' | 'dsl';
+  /**
+   * reject typos and dangling references instead of loading around them: unknown
+   * properties, `undefined` values, unregistered node or edge kinds, undeclared
+   * layers, and (in DSL) undeclared edge endpoints. Throws a `ModelError` listing
+   * every issue (a `DslError` with the position for DSL text)
+   */
+  strict?: boolean;
+}
+
 /** Events emitted by {@link SystemViz}. */
 export type VizEvents = {
   layout: PositionedScene;
@@ -89,7 +113,7 @@ export type VizEvents = {
  * engine and the renderer.
  */
 export class SystemViz extends Emitter<VizEvents> {
-  container: HTMLElement | null;
+  container: VizContainer | null;
   options: VizOptions;
   registry: Registry;
   theme: Theme;
@@ -115,7 +139,7 @@ export class SystemViz extends Emitter<VizEvents> {
   hovered: string | null = null;
   _pluginDisposers: (() => void)[] = [];
 
-  constructor(container: HTMLElement | null, options: VizOptions = {}) {
+  constructor(container: VizContainer | null, options: VizOptions = {}) {
     super();
     this.container = container;
     this.options = options;
@@ -150,6 +174,7 @@ export class SystemViz extends Emitter<VizEvents> {
         this.emit('error', e);
       }
     });
+    if (isCanvas(container) && !options.renderer) throw new TypeError('createSystemViz(canvas): a <canvas> needs a canvas renderer. Pass { renderer: threeRenderer() } from "systemviz/three", or mount into a container element instead');
     const factory = options.renderer ?? (container ? svgRenderer() : null);
     if (factory) this.renderer = factory({ container, viz: this, theme: this.theme, registry: this.registry });
     this.graph.on('change', (ev) => {
@@ -173,16 +198,40 @@ export class SystemViz extends Emitter<VizEvents> {
   // ----------------------------------------------------------------- model
 
   /**
-   * Load a model (JSON, normalized model or SystemGraph) and lay it out.
-   * To load DSL text, parse it first: `viz.load(parse(source))`.
+   * Load a model and lay it out. Accepts a model object (JSON, normalized model or
+   * SystemGraph) or text: a JSON document or DSL source. With `format: 'auto'` (the
+   * default) text whose first non-blank character is `{` is read as JSON, anything
+   * else as DSL. The DSL parser is imported on demand, so apps that only load
+   * objects or JSON never pull it in.
    */
-  async load(model: any): Promise<PositionedScene> {
-    if (typeof model === 'string') throw new Error('load() expects a model object. Parse DSL text first: import { parse } from "systemviz/dsl"');
+  async load(model: any, options: LoadOptions = {}): Promise<PositionedScene> {
+    if (typeof model === 'string') model = await this._parseText(model, options.format ?? 'auto', options.strict ?? false);
+    else if (options.format && options.format !== 'auto') throw new TypeError(`load(): format "${options.format}" needs a string, got ${model === null ? 'null' : typeof model}`);
+    if (model == null || typeof model !== 'object') throw new TypeError(`load() expects a model object or JSON/DSL text, got ${model === null ? 'null' : typeof model}`);
+    if (options.strict && !(model instanceof SystemGraph)) {
+      const { valid, errors } = validateModel(model, { strict: true, registry: this.registry });
+      if (!valid) throw new ModelError(`Invalid model (strict): ${errors.map((e) => `${e.path || '(model)'}: ${e.message}`).join('; ')}`, errors);
+    }
     this.autoLayoutSuspended = true;
     this.graph.replace(model);
     this.autoLayoutSuspended = false;
     this._dirty = false;
     return this.relayout();
+  }
+
+  /** Turn JSON or DSL text into a model object (see {@link load}). */
+  async _parseText(text: string, format: 'auto' | 'json' | 'dsl', strict = false): Promise<any> {
+    if (format !== 'auto' && format !== 'json' && format !== 'dsl') throw new TypeError(`load(): unknown format "${String(format)}" (expected "auto", "json" or "dsl")`);
+    const json = format === 'json' || (format === 'auto' && /^\s*\{/.test(text.replace(/^\uFEFF/, '')));
+    if (json) {
+      try {
+        return JSON.parse(text.replace(/^\uFEFF/, ''));
+      } catch (e) {
+        throw new SyntaxError(`load(): invalid JSON model: ${(e as Error).message}`, { cause: e });
+      }
+    }
+    const { parse } = await import('./dsl/index.js');
+    return parse(text, { registry: this.registry, strict });
   }
 
   /** Apply a structural event or run a batch of graph mutations. */
@@ -465,8 +514,11 @@ export class SystemViz extends Emitter<VizEvents> {
   }
 }
 
-/** Create a visualization bound to a container element (or `null` for headless use). */
-export function createSystemViz(container: HTMLElement | null, options?: VizOptions): SystemViz {
+/**
+ * Create a visualization bound to a container element, a `<canvas>` (with
+ * `renderer: threeRenderer()`), or `null` for headless use.
+ */
+export function createSystemViz(container: VizContainer | null, options?: VizOptions): SystemViz {
   return new SystemViz(container, options);
 }
 

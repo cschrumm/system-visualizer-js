@@ -2,13 +2,19 @@
 import { camelCase } from '../util/ids.js';
 import { canonicalType, LIGHT_TYPES, MATERIAL_TYPES, DEFAULT_LIGHTS } from '../model/advanced.js';
 import { tokenize, DslError } from './tokenize.js';
+import { strictIssues } from '../model/strict.js';
 import type { Token } from './tokenize.js';
 import type { Registry, DslKeywordHandler } from '../registry.js';
 
 export interface ParseOptions {
   /** provides custom keywords and kinds */
   registry?: Registry;
-  /** error on undeclared edge endpoints (default: auto-declare) */
+  /**
+   * catch typos and dangling references: undeclared edge endpoints (instead of
+   * auto-declaring them), unknown attributes, node kinds and edge kinds, and
+   * unknown layers and groups. The first problem throws a `DslError` at the
+   * statement it comes from
+   */
   strict?: boolean;
   defaultKind?: string;
 }
@@ -32,6 +38,8 @@ class Parser {
   registry: Registry | undefined;
   model: any = { version: 1, layers: [], nodes: [], edges: [], groups: [], styles: {}, layout: {} };
   declared: Set<string> = new Set();
+  /** statement token of each element, for strict-mode error positions */
+  origins = new WeakMap<object, Token>();
   scopes: { group: string | null; layer: string | null }[] = [{ group: null, layer: null }];
 
   constructor(tokens: Token[], options: ParseOptions) {
@@ -78,7 +86,19 @@ class Parser {
       this.skipNewlines();
     }
     for (const n of this.model.nodes) delete n.__auto;
+    if (this.options.strict) this.checkStrict();
     return this.model;
+  }
+
+  /** Strict mode: check the parsed model and report the first issue at its statement. */
+  checkStrict(): void {
+    const issue = strictIssues(this.model, { registry: this.registry, references: true })[0];
+    if (!issue) return;
+    const m = /^(layers|nodes|edges|groups)\[(\d+)\]/.exec(issue.path);
+    const el = m ? this.model[m[1]][Number(m[2])] : null;
+    const tok = (el && this.origins.get(el)) ?? this.tokens[0];
+    const where = !m ? issue.path : m[1] === 'edges' ? `edge "${el.from} -> ${el.to}"` : `${m[1].slice(0, -1)} "${el.id}"`;
+    this.fail(tok, `${where ? `${where}: ` : ''}${issue.message}`);
   }
 
   parseStatement(): void {
@@ -201,7 +221,9 @@ class Parser {
     this.endStatement();
     const z = attrs.z;
     delete attrs.z;
-    this.model.layers.push({ id: id.value, ...(typeof z === 'number' ? { z } : {}), ...(label ? { label } : {}), ...attrs });
+    const layer = { id: id.value, ...(typeof z === 'number' ? { z } : {}), ...(label ? { label } : {}), ...attrs };
+    this.model.layers.push(layer);
+    this.origins.set(layer, id);
   }
 
   parseLayout(): void {
@@ -339,6 +361,7 @@ class Parser {
       children: [],
     };
     this.model.groups.push(group);
+    this.origins.set(group, id);
     this.declared.add(group.id);
     const open = this.peek();
     if (open.type === 'punct' && open.value === '{') {
@@ -385,6 +408,7 @@ class Parser {
       ...attrs,
     };
     this.model.nodes.push(node);
+    this.origins.set(node, tok);
     this.declared.add(id);
     return node;
   }
@@ -438,7 +462,7 @@ class Parser {
           if (el && !el.parent && el.id !== this.scope.group) el.parent = this.scope.group;
         }
       }
-      this.model.edges.push({
+      const edge = {
         from: a.id,
         to: b.id,
         kind,
@@ -447,7 +471,9 @@ class Parser {
         ...(b.port ? { toPort: b.port } : {}),
         ...(arrow === '<->' ? { bidirectional: true } : {}),
         ...attrs,
-      });
+      };
+      this.model.edges.push(edge);
+      this.origins.set(edge, first);
     }
   }
 
@@ -461,6 +487,9 @@ class Parser {
     // elements the handler pushed into the model count as declared
     for (const n of this.model.nodes) this.declared.add(n.id);
     for (const g of this.model.groups) this.declared.add(g.id);
+    for (const key of ['layers', 'nodes', 'edges', 'groups']) {
+      for (const el of this.model[key]) if (el && typeof el === 'object' && !this.origins.has(el)) this.origins.set(el, t);
+    }
   }
 }
 

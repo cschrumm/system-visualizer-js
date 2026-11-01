@@ -134,8 +134,20 @@ disconnect();
 viz.dispose();
 ```
 
-`load()` accepts a JSON model object, a normalized model, or a `SystemGraph`.
-It does not accept DSL text: parse it first with `parse()` from `systemviz/dsl`.
+`load()` accepts a JSON model object, a normalized model, a `SystemGraph`, or
+text. Text whose first non-blank character is `{` is read as JSON; anything else
+is read as DSL, with the viz's registry so custom keywords work. The DSL parser is
+imported on demand, so apps that never load DSL text don't download it. Pass
+`{ format: 'json' }` or `{ format: 'dsl' }` to force one reader:
+
+```js
+await viz.load(await (await fetch('/scene.json')).text());   // JSON text
+await viz.load('service api\nqueue jobs\napi -> jobs : publish');  // DSL text
+await viz.load(source, { format: 'dsl' });
+```
+
+Malformed JSON rejects with a `SyntaxError` ("invalid JSON model: ..."), and DSL
+errors reject with a `DslError` that carries the line and column.
 
 ### 3.2 Without a bundler
 
@@ -474,6 +486,46 @@ const model = normalizeModel(json, { strict: true, defaultKind: 'service' });
   lists exactly the settings that type accepts. See
   [detailed_dsl.md section 8](detailed_dsl.md#8-the-json-schema).
 
+### 4.10 Strict mode
+
+The model format is open: extra properties are allowed (custom data rides
+along), unknown kinds are drawn as `generic`, a layer reference is ignored when
+no layers are declared, and the DSL auto-declares edge endpoints it hasn't seen.
+That makes typos silent. A misspelled property (`lable`), a kind (`servce`), a
+wrapped JSON payload (`{ "model": { ... } }`) or a mistyped endpoint all load
+without an error. Strict mode turns each of these into an error:
+
+```js
+validateModel(json, { strict: true, registry });   // reports every issue
+parse(text, { strict: true, registry });           // throws a DslError at the first one
+validate(input, { strict: true });                 // DSL, JSON text or object
+await viz.load(input, { strict: true });           // ModelError (or DslError); nothing is loaded
+```
+
+| Check | Example message |
+|---|---|
+| unknown property, with a suggestion | `nodes[0].lable: unknown property "lable" (did you mean "label"?)` |
+| model wrapped in an envelope | `model: unknown property "model" (it holds a model: load its "model" property instead)` |
+| `undefined` value | `nodes[0].label: label is undefined` |
+| unregistered node kind | `unknown node kind "servce" (did you mean "service"?)` |
+| unregistered edge kind (kinds named in `styles` count) | `unknown edge kind "pubish" (did you mean "publish"?)` |
+| group kind other than `group` / `box` | `unknown group kind "cluster" (expected "group" or "box")` |
+| layer reference with no layers declared | `unknown layer "svc" (no layers are declared)` |
+| DSL: undeclared edge endpoint | `Undeclared element "dbb" (line 2, column 1)` |
+| DSL: unknown layer or parent group | `node "a": unknown layer "servics" (did you mean "services"?) (line 2, column 9)` |
+
+Everything the regular validator checks (edge endpoints, duplicate ids,
+materials, ...) is reported too. The known properties are those of the
+[schema](schema/systemviz.schema.json), plus the properties a kind declares in
+its `schema` (`deadLetter` on queues, `partitions` on topics and buses; see
+`registerKind`). `description`, `data`, `meta`, and keys starting with `x-` or `_`
+are always accepted, so put custom data there. Pass the `registry` you render
+with so custom kinds count; `viz.load()` uses the viz's registry.
+`strictIssues(model, { registry })` returns only the strict issues.
+
+`normalizeModel`'s own `strict` option (on by default) is a different switch:
+it only decides whether a model that fails the regular validation throws.
+
 ---
 
 ## 5. The DSL
@@ -628,7 +680,8 @@ group's `layout` object; `layout=<engine>` is accepted as an alias of `engine`.
 import { parse, stringify, tokenize, validate, DslError } from 'systemviz/dsl';
 
 try {
-  const model = parse(text, { strict: false, defaultKind: 'service', registry });
+  // strict: reject typos and undeclared elements (section 4.10)
+  const model = parse(text, { strict: true, defaultKind: 'service', registry });
 } catch (e) {
   if (e instanceof DslError) console.log(e.line, e.column, e.message);
 }
@@ -650,7 +703,8 @@ to the same model. Custom statements are added with
 ## 6. The `SystemViz` object
 
 `createSystemViz(container, options)` returns a `SystemViz`. `container` is the
-element to draw in, or `null` for headless use.
+element to draw in, a `<canvas>` to draw into (three.js renderer only, see
+[section 12.1](#121-threejs-renderer)), or `null` for headless use.
 
 ### 6.1 Options
 
@@ -681,7 +735,7 @@ Hooks:
 
 | Method | Returns | Description |
 |---|---|---|
-| `load(model)` | `Promise<scene>` | replace the model and lay it out |
+| `load(model, { format, strict }?)` | `Promise<scene>` | replace the model and lay it out. `model` is an object or JSON/DSL text; `format` is `'auto'` (default), `'json'` or `'dsl'`; `strict: true` rejects typos ([section 4.10](#410-strict-mode)) |
 | `relayout(options?)` | `Promise<scene>` | merge options and run the layout again; a running layout is aborted |
 | `ready()` | `Promise<scene>` | resolves when no layout is pending |
 | `update(event)` | boolean | apply one structural event ([section 9](#9-structural-events-and-the-graph-api)) |
@@ -1066,7 +1120,26 @@ const viz = createSystemViz(el, { renderer: threeRenderer({ camera: 'perspective
 | `maxParticles` | 5000 | instanced particle pool |
 | `autoFit` | true | fit the camera to the first layout (later layouts keep the camera where it is) |
 | `transition` | 400 | ms for animated moves |
-| `createRenderer(canvas)` | WebGLRenderer | inject a renderer, for example a WebGPURenderer. No custom shaders are used |
+| `createRenderer(canvas)` | WebGLRenderer | inject a renderer, for example a WebGPURenderer. `canvas` is the `<canvas>` passed to `createSystemViz`, else `undefined`. No custom shaders are used |
+
+**Rendering into your own `<canvas>`.** Pass the canvas itself as the container and
+the three.js renderer draws into it instead of creating a canvas of its own:
+
+```js
+const canvas = document.querySelector('canvas#scene');
+const viz = createSystemViz(canvas, { renderer: threeRenderer({ controls: true }) });
+await viz.load(sceneText);
+```
+
+The canvas keeps its styles and its place in the page and is not removed by
+`viz.dispose()`; the WebGL context is still released. Give the canvas a CSS size
+(for example `width: 100%; height: 400px`) to make it follow layout changes; a
+canvas sized only by its `width`/`height` attributes keeps that size, and the
+renderer pins it in CSS so a pixel ratio above 1 doesn't make it grow. Picking and
+OrbitControls attach to the canvas. A custom `createRenderer` should create its
+renderer on the canvas it receives (`new WebGPURenderer({ canvas })`); if it
+doesn't, systemviz warns and doesn't attach the other canvas. The SVG renderer
+can't draw into a canvas, so `createSystemViz(canvas)` without a `renderer` throws.
 
 Nodes are drawn with one `InstancedMesh` per shape and material, edges as merged line
 geometry (or tubes for edges with a `material`), particles as one instanced mesh, items (frames, slots, tree nodes)

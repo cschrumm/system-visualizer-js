@@ -4,6 +4,7 @@
  * `renderToString()` works without a DOM (Node, build pipelines);
  * `svgRenderer()` returns a live renderer factory for `createSystemViz`.
  */
+import { isCanvas } from '../util/dom.js';
 import { labelTextColor } from '../util/color.js';
 import { defaultColorizeNode } from '../theme.js';
 import { boundsInfo } from '../layout/scene.js';
@@ -271,6 +272,7 @@ export class SvgRendererInstance implements RendererInstance {
     this._lastColors = new Map();
     this._project = (p) => ({ x: p.x, y: p.y });
     this._selected = null;
+    if (isCanvas(ctx.container)) throw new TypeError('svgRenderer() cannot draw into a <canvas>: pass a container element such as a <div>, or use threeRenderer() from "systemviz/three" to render into the canvas');
     const doc = ctx.container?.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
     this._doc = doc;
     if (ctx.container && doc) {

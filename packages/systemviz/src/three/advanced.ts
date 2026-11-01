@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { ENUM_VALUES, resolveAdvanced } from '../model/advanced.js';
+import { ENUM_VALUES, PROPERTY_MIN_REVISION, resolveAdvanced } from '../model/advanced.js';
 import { boundsInfo } from '../layout/scene.js';
 import {
   AmbientLight,
@@ -22,6 +22,7 @@ import {
   MeshDistanceMaterial,
   ShadowMaterial,
   Color,
+  REVISION,
   BasicShadowMap,
   PCFShadowMap,
   VSMShadowMap,
@@ -30,6 +31,13 @@ import type { Light, Material } from 'three';
 import type { ThreeRendererInstance as R } from './index.js';
 
 const DEG = Math.PI / 180;
+
+const warned = new Set<string>();
+function warnOnce(key: string, message: string): void {
+  if (warned.has(key)) return;
+  warned.add(key);
+  console.warn(message);
+}
 
 /**
  * three.js light for a resolved light spec (see `resolveAdvanced`). Positions
@@ -86,7 +94,12 @@ export function createMaterial(spec: Record<string, any>): Material {
   const material: any = new Class();
   for (const [k, v] of Object.entries(rest)) {
     const current = material[k];
-    if (current === undefined || typeof current === 'function') continue;
+    if (current === undefined) {
+      const since = PROPERTY_MIN_REVISION[`${type}.${k}`];
+      if (since) warnOnce(`${type}.${k}`, `systemviz: material "${name}": ${type}.${k} needs three.js r${since} or newer (this is r${REVISION}); it is ignored`);
+      continue;
+    }
+    if (typeof current === 'function') continue;
     if (current?.isColor) current.set(v);
     else if (current?.isVector2) current.set(...(typeof v === 'number' ? [v, v] : v));
     else if (ENUM_VALUES[k] && typeof v === 'string') material[k] = ENUM_VALUES[k][v] ?? material[k];

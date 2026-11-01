@@ -148,6 +148,19 @@ export const TEXTURE_PROPERTIES = [
   'thicknessMap', 'specularIntensityMap', 'specularColorMap', 'envMapRotation', 'iridescenceThicknessRange',
 ] as const;
 
+/**
+ * Material settings newer than the oldest supported three.js (r170, see the
+ * `three` peer range), keyed `Type.property`, with the revision that added them.
+ * On an older three.js the renderer skips them with a warning.
+ */
+export const PROPERTY_MIN_REVISION: Readonly<Record<string, number>> = {
+  'MatcapMaterial.wireframe': 181,
+  'MatcapMaterial.wireframeLinewidth': 181,
+  'LambertMaterial.envMapIntensity': 183,
+  'PhongMaterial.envMapIntensity': 183,
+  'PhysicalMaterial.retroreflectivity': 186,
+};
+
 /** three.js classes that cannot shade a mesh, with the reason given by the validator. */
 export const UNSUPPORTED_MATERIALS = {
   LineBasicMaterial: 'line materials cannot shade nodes or tube edges',

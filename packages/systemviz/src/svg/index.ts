@@ -33,7 +33,12 @@ export interface SvgOptions {
 
 type Point = { x: number, y: number, z?: number };
 
-export function escapeXml(s: string) {
+/**
+ * Escape a value for SVG text or a quoted attribute. Everything that comes
+ * from a model, a theme or options goes through this before it is written
+ * into markup, style values such as colors included.
+ */
+export function escapeXml(s: unknown) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c] ?? c);
 }
 
@@ -146,15 +151,15 @@ function renderBody(scene: PositionedScene, theme: Theme, opts: SvgOptions, colo
   if (opts.layerPlanes ?? true) {
     for (const l of [...scene.layers].sort((a, b) => a.z - b.z)) {
       const p = project(l);
-      parts.push(`<g class="sv-layer" data-id="${escapeXml(l.id)}"><rect x="${f(p.x - l.width / 2)}" y="${f(p.y - l.height / 2)}" width="${f(l.width)}" height="${f(l.height)}" rx="10" fill="${theme.layer.fill}" fill-opacity="${theme.layer.opacity}" stroke="${theme.layer.stroke}"/>`
-        + (labels ? `<text x="${f(p.x - l.width / 2 + 8)}" y="${f(p.y - l.height / 2 + 14)}" fill="${theme.muted}" font-size="11">${escapeXml(l.label ?? l.id)}</text>` : '') + '</g>');
+      parts.push(`<g class="sv-layer" data-id="${escapeXml(l.id)}"><rect x="${f(p.x - l.width / 2)}" y="${f(p.y - l.height / 2)}" width="${f(l.width)}" height="${f(l.height)}" rx="10" fill="${escapeXml(theme.layer.fill)}" fill-opacity="${escapeXml(theme.layer.opacity)}" stroke="${escapeXml(theme.layer.stroke)}"/>`
+        + (labels ? `<text x="${f(p.x - l.width / 2 + 8)}" y="${f(p.y - l.height / 2 + 14)}" fill="${escapeXml(theme.muted)}" font-size="11">${escapeXml(l.label ?? l.id)}</text>` : '') + '</g>');
     }
   }
   for (const g of [...scene.groups].sort((a, b) => a.depthLevel - b.depthLevel)) {
     const p = project(g);
     parts.push(`<g class="sv-group" data-id="${escapeXml(g.id)}" transform="translate(${f(p.x)},${f(p.y)})"><title>${escapeXml(g.label ?? g.id)}</title>`
-      + `<rect x="${f(-g.width / 2)}" y="${f(-g.height / 2)}" width="${f(g.width)}" height="${f(g.height)}" rx="8" fill="${g.style.color}" fill-opacity="${g.style.opacity ?? theme.group.opacity}" stroke="${theme.group.stroke}" stroke-dasharray="4 3"/>`
-      + (labels && g.label ? `<text x="${f(-g.width / 2 + 8)}" y="${f(-g.height / 2 + 15)}" fill="${theme.text}" font-size="12" font-weight="600">${escapeXml(g.label)}</text>` : '')
+      + `<rect x="${f(-g.width / 2)}" y="${f(-g.height / 2)}" width="${f(g.width)}" height="${f(g.height)}" rx="8" fill="${escapeXml(g.style.color)}" fill-opacity="${escapeXml(g.style.opacity ?? theme.group.opacity)}" stroke="${escapeXml(theme.group.stroke)}" stroke-dasharray="4 3"/>`
+      + (labels && g.label ? `<text x="${f(-g.width / 2 + 8)}" y="${f(-g.height / 2 + 15)}" fill="${escapeXml(theme.text)}" font-size="12" font-weight="600">${escapeXml(g.label)}</text>` : '')
       + '</g>');
   }
   for (const e of scene.edges) {
@@ -163,7 +168,7 @@ function renderBody(scene: PositionedScene, theme: Theme, opts: SvgOptions, colo
     const marker = (opts.arrows ?? true) && e.style.arrow ? ` marker-end="url(#sv-arrow)"` : '';
     const markerStart = e.bidirectional ? ` marker-start="url(#sv-arrow-start)"` : '';
     parts.push(`<g class="sv-edge" data-id="${escapeXml(e.id)}" data-kind="${escapeXml(e.kind)}"><title>${escapeXml(`${e.modelFrom} → ${e.modelTo} (${e.kind})`)}</title>`
-      + `<path d="${d}" fill="none" stroke="${e.style.color}" stroke-width="${f(e.style.width)}" stroke-opacity="${e.style.opacity ?? 1}"${e.style.dash ? ' stroke-dasharray="6 4"' : ''}${marker}${markerStart}/>`
+      + `<path d="${d}" fill="none" stroke="${escapeXml(e.style.color)}" stroke-width="${f(e.style.width)}" stroke-opacity="${escapeXml(e.style.opacity ?? 1)}"${e.style.dash ? ' stroke-dasharray="6 4"' : ''}${marker}${markerStart}/>`
       + (labels && e.label ? edgeLabel(pts, e.label, theme) : '') + '</g>');
   }
   for (const n of scene.nodes) {
@@ -171,24 +176,24 @@ function renderBody(scene: PositionedScene, theme: Theme, opts: SvgOptions, colo
     const color = colorOf ? colorOf(n) : n.style.color;
     const textColor = labelTextColor(color);
     const hasItems = items.has(n.kind) && (n.items?.length ?? 0) > 0;
-    let body = `<path class="sv-shape" d="${shapePath(n)}" fill="${color}" fill-opacity="${n.style.opacity ?? 1}" stroke="${n.style.stroke ?? 'rgba(0,0,0,0.25)'}"${n.style.dash ? ' stroke-dasharray="4 3"' : ''}/>`;
-    if (n.longRunning) body += `<ellipse class="sv-pulse" cx="0" cy="0" rx="${f(n.width / 2 + 6)}" ry="${f(n.height / 2 + 6)}" fill="none" stroke="${color}" stroke-opacity="0.5" stroke-width="2"/>`;
+    let body = `<path class="sv-shape" d="${shapePath(n)}" fill="${escapeXml(color)}" fill-opacity="${escapeXml(n.style.opacity ?? 1)}" stroke="${escapeXml(n.style.stroke ?? 'rgba(0,0,0,0.25)')}"${n.style.dash ? ' stroke-dasharray="4 3"' : ''}/>`;
+    if (n.longRunning) body += `<ellipse class="sv-pulse" cx="0" cy="0" rx="${f(n.width / 2 + 6)}" ry="${f(n.height / 2 + 6)}" fill="none" stroke="${escapeXml(color)}" stroke-opacity="0.5" stroke-width="2"/>`;
     if (hasItems || n.kind === 'queue') {
       for (const it of n.items ?? []) {
-        body += `<rect class="sv-item${it.ghost ? ' sv-ghost' : ''}" data-item="${escapeXml(it.id)}" x="${f(it.x - it.width / 2)}" y="${f(it.y - it.height / 2)}" width="${f(it.width)}" height="${f(it.height)}" rx="2" fill="${it.ghost ? 'none' : theme.item.fill}" stroke="${theme.item.stroke}" stroke-opacity="${it.ghost ? 0.35 : 0.9}"${it.ghost ? ' stroke-dasharray="2 2"' : ''}/>`;
-        if (labels && it.label && !it.ghost && it.width >= 24) body += `<text x="${f(it.x)}" y="${f(it.y + 4)}" text-anchor="middle" font-size="10" fill="${theme.text}">${escapeXml(truncate(it.label, Math.floor(it.width / 6)))}</text>`;
+        body += `<rect class="sv-item${it.ghost ? ' sv-ghost' : ''}" data-item="${escapeXml(it.id)}" x="${f(it.x - it.width / 2)}" y="${f(it.y - it.height / 2)}" width="${f(it.width)}" height="${f(it.height)}" rx="2" fill="${escapeXml(it.ghost ? 'none' : theme.item.fill)}" stroke="${escapeXml(theme.item.stroke)}" stroke-opacity="${it.ghost ? 0.35 : 0.9}"${it.ghost ? ' stroke-dasharray="2 2"' : ''}/>`;
+        if (labels && it.label && !it.ghost && it.width >= 24) body += `<text x="${f(it.x)}" y="${f(it.y + 4)}" text-anchor="middle" font-size="10" fill="${escapeXml(theme.text)}">${escapeXml(truncate(it.label, Math.floor(it.width / 6)))}</text>`;
       }
       for (const it of n.items ?? []) {
         if (it.parent) {
           const parent = n.items?.find((x) => x.id === it.parent);
-          if (parent) body = `<line x1="${f(parent.x)}" y1="${f(parent.y)}" x2="${f(it.x)}" y2="${f(it.y)}" stroke="${theme.item.stroke}" stroke-opacity="0.6"/>` + body;
+          if (parent) body = `<line x1="${f(parent.x)}" y1="${f(parent.y)}" x2="${f(it.x)}" y2="${f(it.y)}" stroke="${escapeXml(theme.item.stroke)}" stroke-opacity="0.6"/>` + body;
         }
       }
     }
     const labelY = hasItems || n.kind === 'queue' || n.kind === 'stack' || n.kind === 'tree' ? -n.height / 2 + 13 : 4;
-    if (labels) body += `<text class="sv-label" x="0" y="${f(labelY)}" text-anchor="middle" font-size="12" fill="${textColor}">${escapeXml(truncate(n.label ?? n.id, Math.floor(n.width / 6.5)))}</text>`;
-    if (labels && (n.meta?.overflow ?? 0) > 0) body += `<text x="${f(n.width / 2 - 4)}" y="${f(n.height / 2 - 4)}" text-anchor="end" font-size="9" fill="${textColor}">+${n.meta?.overflow}</text>`;
-    if (labels && n.isGroup) body += `<text x="${f(n.width / 2 - 6)}" y="${f(-n.height / 2 + 12)}" text-anchor="end" font-size="10" fill="${textColor}">▸ ${n.meta?.children ?? ''}</text>`;
+    if (labels) body += `<text class="sv-label" x="0" y="${f(labelY)}" text-anchor="middle" font-size="12" fill="${escapeXml(textColor)}">${escapeXml(truncate(n.label ?? n.id, Math.floor(n.width / 6.5)))}</text>`;
+    if (labels && (n.meta?.overflow ?? 0) > 0) body += `<text x="${f(n.width / 2 - 4)}" y="${f(n.height / 2 - 4)}" text-anchor="end" font-size="9" fill="${escapeXml(textColor)}">+${f(Number(n.meta?.overflow) || 0)}</text>`;
+    if (labels && n.isGroup) body += `<text x="${f(n.width / 2 - 6)}" y="${f(-n.height / 2 + 12)}" text-anchor="end" font-size="10" fill="${escapeXml(textColor)}">▸ ${escapeXml(n.meta?.children ?? '')}</text>`;
     parts.push(`<g class="sv-node" data-id="${escapeXml(n.id)}" data-kind="${escapeXml(n.kind)}" transform="translate(${f(p.x)},${f(p.y)})"${opts.interactive ? ' tabindex="0" role="button"' : ''}><title>${escapeXml(`${n.label ?? n.id} (${n.kind})`)}</title>${body}</g>`);
   }
   parts.push('<g class="sv-particles"></g>');
@@ -200,7 +205,7 @@ function edgeLabel(pts: { x: number, y: number }[], label: string, theme: Theme)
   const next = pts[Math.min(pts.length - 1, Math.floor((pts.length - 1) / 2) + 1)];
   const x = (mid.x + next.x) / 2;
   const y = (mid.y + next.y) / 2;
-  return `<text x="${f(x)}" y="${f(y - 4)}" text-anchor="middle" font-size="10" fill="${theme.muted}">${escapeXml(label)}</text>`;
+  return `<text x="${f(x)}" y="${f(y - 4)}" text-anchor="middle" font-size="10" fill="${escapeXml(theme.muted)}">${escapeXml(label)}</text>`;
 }
 
 function truncate(s: string, max: number) {
@@ -229,14 +234,14 @@ export function renderToString(scene: PositionedScene, options: { theme: Theme }
   const opts = options;
   const { body, project } = renderBody(scene, theme, opts);
   const vb = computeViewBox(scene, project, opts.padding ?? 24);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(vb.x)} ${f(vb.y)} ${f(vb.width)} ${f(vb.height)}" width="${f(vb.width)}" height="${f(vb.height)}" class="systemviz${opts.className ? ` ${escapeXml(opts.className)}` : ''}" role="img" font-family="system-ui, sans-serif" style="background:${theme.background}">`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(vb.x)} ${f(vb.y)} ${f(vb.width)} ${f(vb.height)}" width="${f(vb.width)}" height="${f(vb.height)}" class="systemviz${opts.className ? ` ${escapeXml(opts.className)}` : ''}" role="img" font-family="system-ui, sans-serif" style="background:${escapeXml(theme.background)}">`
     + `<title>${escapeXml(opts.title ?? 'System visualization')}</title><desc>${escapeXml(describeScene(scene))}</desc>`
     + defs(theme) + body + '</svg>';
 }
 
 function defs(theme: Theme) {
-  return `<defs><marker id="sv-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${theme.edge.color}"/></marker>`
-    + `<marker id="sv-arrow-start" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${theme.edge.color}"/></marker></defs>`;
+  return `<defs><marker id="sv-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${escapeXml(theme.edge.color)}"/></marker>`
+    + `<marker id="sv-arrow-start" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${escapeXml(theme.edge.color)}"/></marker></defs>`;
 }
 
 /**
@@ -306,9 +311,9 @@ export class SvgRendererInstance implements RendererInstance {
     const { body, project } = renderBody(scene, this.theme, this.options);
     this._project = project;
     const vb = computeViewBox(scene, project, this.options.padding ?? 24);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(vb.x)} ${f(vb.y)} ${f(vb.width)} ${f(vb.height)}" width="${f(vb.width)}" height="${f(vb.height)}" class="systemviz" role="img" font-family="system-ui, sans-serif" style="background:${this.theme.background};display:block;max-width:100%;height:auto">`
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(vb.x)} ${f(vb.y)} ${f(vb.width)} ${f(vb.height)}" width="${f(vb.width)}" height="${f(vb.height)}" class="systemviz" role="img" font-family="system-ui, sans-serif" style="background:${escapeXml(this.theme.background)};display:block;max-width:100%;height:auto">`
       + `<title>${escapeXml(this.options.title ?? 'System visualization')}</title><desc>${escapeXml(describeScene(scene))}</desc>`
-      + `<style>.sv-node,.sv-group{transition:transform ${opts.animate === false ? 0 : this.options.transition}ms ease-in-out}.sv-node:hover .sv-shape{filter:brightness(1.1)}.sv-selected .sv-shape{stroke:${this.theme.selection};stroke-width:3}</style>`
+      + `<style>.sv-node,.sv-group{transition:transform ${opts.animate === false ? 0 : Number(this.options.transition) || 0}ms ease-in-out}.sv-node:hover .sv-shape{filter:brightness(1.1)}.sv-selected .sv-shape{stroke:${escapeXml(this.theme.selection)};stroke-width:3}</style>`
       + defs(this.theme) + body + '</svg>';
     // in-place update keeps CSS transitions when the element set is unchanged
     const existing = this.domElement.firstElementChild;

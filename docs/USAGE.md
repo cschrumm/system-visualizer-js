@@ -286,6 +286,7 @@ Built-in node kinds:
 | `fromPort`, `toPort` | string | port ids on the endpoints |
 | `bidirectional` | boolean | double-headed; traversals in either direction travel the right way |
 | `weight` | number | hint for layout engines (heavier edges are straighter) |
+| `latency` | number or `[min, max]` | how long the operation takes, in ms; sets how fast particles cross the edge ([section 8.7](#87-time-and-latency)) |
 | `material` | string | name of a material in `advanced.materials`; the edge is drawn as a lit tube instead of a line |
 | `style` | object | per-edge style |
 
@@ -370,7 +371,8 @@ A `style` object on the element itself overrides all selectors. Properties:
 | `opacity` | nodes, groups | 0 to 1 |
 | `dash` (or `dashed`) | edges | dashed line |
 | `width` | edges | line width |
-| `speed` | edges | particle speed multiplier |
+| `speed` | edges | particle speed multiplier, applied after latency |
+| `latency` | edges | how long the operation takes, in ms or `[min, max]`; the edge's own `latency` field wins |
 | `particleColor`, `particleSize` | edges | particle overrides |
 | `fill`, `stroke` | groups | box and header colors |
 | `material` | nodes, edges | named material, as the element's own `material` field |
@@ -852,7 +854,7 @@ viz.traffic.emit({
   kind: 'publish',            // picks the edge when several connect the same pair; also the particle look
   edge: 'api->orders',        // optional explicit edge id instead of from/to/kind
   status: 'ok',               // 'ok' | 'error' | any string; 'error' colors the particle and counts as an error
-  duration: 120,              // ms; drives particle speed (clamped between minTravel and maxTravel)
+  duration: 120,              // ms the operation took; drives particle speed and wins over the edge's latency
   size: 2048,                 // bytes; drives particle size (log scale)
   payload: 'order-1',         // item carried into a queue or stack
   traceId: 't1',              // correlates particles of one trace
@@ -865,8 +867,9 @@ viz.traffic.emit([ev1, ev2]); // arrays are fine
 
 What a traversal does:
 
-- A particle spawns on the matching edge and travels for `duration` ms,
-  clamped so slow calls do not crawl and fast ones stay visible.
+- A particle spawns on the matching edge. How long it takes to cross depends
+  on how long the operation takes (`duration`, or the edge's `latency`); see
+  [Time and latency](#87-time-and-latency).
 - When no edge matches, the reverse direction is tried (a `reply` travels
   back along the call edge, and any traversal on a `bidirectional` edge
   travels the right way). Otherwise an `unroutable` event fires, or an edge
@@ -937,13 +940,64 @@ Passed as `createSystemViz(el, { traffic: { ... } })`:
 |---|---|---|
 | `mode` | `auto` | `auto`, `event`, `rate` |
 | `maxParticles` | 5000 | cap on live particles |
-| `minTravel`, `maxTravel`, `defaultTravel` | 350, 1500, 700 | travel time clamps in ms |
+| `minTravel`, `maxTravel` | 350, 1500 | shortest and longest screen time in ms (`log` and `clamp` scales) |
+| `defaultTravel` | 700 | screen time in ms when neither the event nor the edge gives a time |
+| `timeScale` | `log` | how real durations map to screen time: `log`, `linear`, `clamp`, an object or a function ([section 8.7](#87-time-and-latency)) |
 | `heatDecay` | 1 | per second |
 | `autoThreshold`, `autoHysteresis` | 150, 0.6 | auto mode switching |
 | `logSize` | 20000 | replay buffer |
 | `autoEdges` | false | create edges for unroutable traversals |
 | `sizeScale(size)` | log scale | particle size from payload size |
-| `seed` | 7 | deterministic randomness for rate mode |
+| `seed` | 7 | deterministic randomness for rate mode and latency ranges |
+
+### 8.7 Time and latency
+
+The engine keeps two kinds of time apart:
+
+- **Sim time** is how long an operation really takes, in ms. It comes from a
+  traversal's `duration`, or from `latency` declared in the model.
+- **Screen time** is how long the particle takes to cross the edge. The
+  **time scale** turns sim time into screen time, and the edge's `speed`
+  multiplier is applied after that.
+
+Sim time is looked up in this order, and the first one found wins:
+
+1. the traversal's `duration`
+2. the edge's `latency`
+3. `latency` in the edge's `style`, then in `styles` (`#id`, `edge.<kind>`, `<kind>`)
+4. `latency` on the registered edge kind
+5. nothing: the particle takes `defaultTravel` ms
+
+`latency` is a number of ms, or a `[min, max]` range from which each particle
+takes a random value (reproducible through `seed`). Declaring it in the model
+means a diagram shows relative speeds without any durations in the event
+feed, including in rate mode:
+
+```
+api -> redis : read latency=2
+api -> db    : read latency=25
+api -> s3    : write latency=[80, 400]
+style edge.publish latency=8
+```
+
+`traffic.timeScale` picks how sim time becomes screen time:
+
+| Value | Screen time | Use it when |
+|---|---|---|
+| `'log'` (default) | each tenfold step in sim time adds the same amount, from `minTravel` at 1 ms to `maxTravel` at 10 s | operations span several orders of magnitude; 2 ms, 25 ms and 1.5 s all look different |
+| `'linear'` | `sim * factor`, at least one frame (16 ms) | operations are within one or two orders of magnitude and true ratios matter |
+| `'clamp'` | sim time itself, clamped to `minTravel`..`maxTravel` | you want the behavior from before `timeScale` existed |
+| `(simMs) => screenMs` | whatever the function returns | none of the above fits |
+
+The object forms take settings: `{ mode: 'log', domain: [1, 10000] }` sets the
+sim-time range that is spread over `minTravel`..`maxTravel`, and
+`{ mode: 'linear', factor: 20, max: 4000 }` sets the multiplier and an
+optional cap. With the defaults, `log` gives about 550 ms on screen for a
+5 ms operation, 840 ms for 50 ms, 1060 ms for 300 ms and 1300 ms for 2 s.
+
+Each particle carries its sim time as `particle.duration`, and
+`createTimeScale(option, { minTravel, maxTravel })` returns the same function
+the engine uses.
 
 ---
 
@@ -1304,7 +1358,7 @@ const viz = createSystemViz(el, { registry });
 |---|---|---|
 | Node kind | `registerKind({ kind, shape, width, height, depth, color, aliases })` | shapes: `box`, `rounded`, `cylinder`, `bar`, `sphere`, `plane`, `hexagon`, `capsule`, `frame` |
 | Primitive | `registerPrimitive({ kind, schema, defaults, layout, ops })` | `layout(node, ctx)` returns `{ width, height, depth, items, meta }`; `ops[name](node, ...args)` mutates the node and returns a result (`{ overflow, deadLetter }` and `{ fanout, item }` are understood by the viz) |
-| Edge kind | `registerEdgeKind({ kind, color, dash, arrow, width, speed, op, opAt, opTarget })` | `op` is the primitive operation to fire, `opAt` is `spawn` or `arrive`, `opTarget` is `from` or `to` |
+| Edge kind | `registerEdgeKind({ kind, color, dash, arrow, width, speed, latency, op, opAt, opTarget })` | `op` is the primitive operation to fire, `opAt` is `spawn` or `arrive`, `opTarget` is `from` or `to` |
 | Layout engine | `registerLayout({ id, layout(graph, options, signal), capabilities })` | returns `{ nodes: Map<id, Rect>, edges?, ranks?, rankBands?, width, height }`; coordinates are centers |
 | Router | `registerRouter({ id, route(req) })` | returns a 2D polyline from the source to the target rectangle |
 | Post-processor | `registerPostProcessor({ id, process(scene, ctx) })` | may mutate or return a new scene |

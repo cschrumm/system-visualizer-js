@@ -87,6 +87,10 @@ Kinds and DSL keywords can be extended through the registry (see
 
 Style selectors, from least to most specific: `<kind>` / `node.<kind>`,
 `<edge kind>` / `edge.<kind>`, `group` / `group.box`, and `#<id>`. The style
+property `latency` (edges) says how long an operation takes, in ms or as a
+`[min, max]` range, and sets how fast particles cross: `api -> db : read
+latency=12`, `api -> s3 : write latency=[80, 400]` or `style edge.read
+latency=5` (see [USAGE.md section 8.7](USAGE.md#87-time-and-latency)). The style
 properties that the advanced features use are `material` (nodes and edges),
 `width` (edges, which is also the tube radius of an edge with a material) and
 `orthogonal` (queues, stacks and trees).

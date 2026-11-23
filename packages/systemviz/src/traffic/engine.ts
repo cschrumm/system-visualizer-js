@@ -5,6 +5,7 @@ import type { SystemGraph, StructuralEvent } from '../model/graph.js';
 import type { Registry, EdgeKindDefinition } from '../registry.js';
 import type { Theme } from '../theme.js';
 import type { PositionedScene } from '../layout/scene.js';
+import { createTimeScale, isLatency, sampleLatency, type TimeScale, type TimeScaleOption } from './timescale.js';
 
 /**
  * A traversal: one message, call or operation travelling along an edge.
@@ -21,7 +22,7 @@ export interface Traversal {
   status?: 'ok' | 'error' | (string & {});
   /** epoch milliseconds (defaults to now) */
   ts?: number;
-  /** milliseconds, drives particle speed */
+  /** milliseconds the operation really took; drives particle speed and wins over the edge's `latency` */
   duration?: number;
   /** bytes, drives particle size */
   size?: number;
@@ -39,8 +40,10 @@ export interface Particle {
   edge: string;
   /** 0..1 along the edge */
   t: number;
-  /** ms for the whole edge */
+  /** screen time: ms for the whole edge */
   travel: number;
+  /** sim time: ms the operation really takes (event duration or edge latency), when known */
+  duration?: number;
   elapsed: number;
   color: string;
   size: number;
@@ -80,12 +83,14 @@ export interface EdgeStats {
 export interface TrafficOptions {
   mode?: 'auto' | 'event' | 'rate';
   maxParticles?: number;
-  /** ms */
+  /** shortest screen time, ms */
   minTravel?: number;
-  /** ms */
+  /** longest screen time, ms */
   maxTravel?: number;
-  /** ms */
+  /** screen time when neither the event nor the edge says how long the operation takes, ms */
   defaultTravel?: number;
+  /** how real durations map to screen time (default `'log'`) */
+  timeScale?: TimeScaleOption;
   /** per second */
   heatDecay?: number;
   /** events/second above which auto mode switches to rate mode */
@@ -132,6 +137,8 @@ export class TrafficEngine {
   registry: Registry;
   theme: Theme;
   options: Required<TrafficOptions>;
+  /** sim time (ms) to screen time (ms) */
+  timeScale: TimeScale;
   particles: Particle[] = [];
   nodeStats = new Map<string, NodeStats>();
   edgeStats = new Map<string, EdgeStats>();
@@ -157,6 +164,7 @@ export class TrafficEngine {
       minTravel: options.minTravel ?? 350,
       maxTravel: options.maxTravel ?? 1500,
       defaultTravel: options.defaultTravel ?? 700,
+      timeScale: options.timeScale ?? 'log',
       heatDecay: options.heatDecay ?? 1,
       autoThreshold: options.autoThreshold ?? 150,
       autoHysteresis: options.autoHysteresis ?? 0.6,
@@ -166,6 +174,7 @@ export class TrafficEngine {
       seed: options.seed ?? 7,
     };
     this.mode = this.options.mode === 'rate' ? 'rate' : 'event';
+    this.timeScale = createTimeScale(this.options.timeScale, this.options);
     this._random = createRandom(this.options.seed);
   }
 
@@ -497,13 +506,14 @@ export class TrafficEngine {
     const sceneEdge = this.scene?.edgeById.get(edgeId);
     const style = sceneEdge?.style;
     const isError = isErrorEvent(ev);
-    const duration = (ev as Traversal).duration;
-    const travel = (duration != null ? clamp(duration, this.options.minTravel, this.options.maxTravel) : this.options.defaultTravel) / (style?.speed ?? 1);
+    const duration = this._simTime(ev as Traversal, style?.latency);
+    const travel = (duration != null ? this.timeScale(duration) : this.options.defaultTravel) / (style?.speed ?? 1);
     const baseColor = (ev as Traversal).color ?? (isError ? this.theme.heat.error : style?.particleColor ?? this.theme.particle.color);
     const p: Particle = {
       edge: edgeId,
       t: 0,
       travel,
+      duration,
       elapsed: 0,
       color: baseColor,
       size: (style?.particleSize ?? this.theme.particle.size) * this.options.sizeScale((ev as Traversal).size),
@@ -519,6 +529,13 @@ export class TrafficEngine {
     if (fromId) this._nodeStats(fromId).inflight++;
     this._events.emit('spawn', p);
     return p;
+  }
+
+  /** Sim time for one particle: the event's own duration, else the edge's latency. */
+  _simTime(ev: { duration?: number }, latency: unknown): number | undefined {
+    const own = ev.duration;
+    if (typeof own === 'number' && Number.isFinite(own) && own >= 0) return own;
+    return isLatency(latency) ? sampleLatency(latency, this._random) : undefined;
   }
 
   _place(p: Particle): void {

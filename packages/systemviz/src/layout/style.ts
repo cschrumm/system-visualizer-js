@@ -57,6 +57,7 @@ export function resolveEdgeStyle(
     particleColor: own.particleColor ?? fromModel.particleColor ?? kind.particleColor ?? color,
     particleSize: own.particleSize ?? fromModel.particleSize ?? kind.particleSize ?? theme.particle.size,
     speed: own.speed ?? fromModel.speed ?? kind.speed ?? 1,
+    latency: e.latency ?? own.latency ?? fromModel.latency ?? kind.latency,
     opacity: own.opacity ?? fromModel.opacity ?? theme.edge.opacity,
   };
 }

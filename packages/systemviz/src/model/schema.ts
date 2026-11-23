@@ -4,6 +4,9 @@ import type { PropertyKind } from './advanced.js';
 import { CSS_COLORS, isColorValue } from '../util/color.js';
 import { strictIssues } from './strict.js';
 import type { StrictRegistry } from './strict.js';
+import { isLatency } from '../traffic/timescale.js';
+
+const LATENCY_MESSAGE = 'latency must be a non-negative number or a [min, max] pair';
 
 export { isColorValue };
 
@@ -148,6 +151,7 @@ export const schema = {
           toPort: { type: 'string' },
           bidirectional: { type: 'boolean' },
           weight: { type: 'number' },
+          latency: { $ref: '#/$defs/latency' },
           material: { type: 'string', description: 'name of a material in advanced.materials; draws the edge as a tube' },
           style: { type: 'object' },
         },
@@ -175,7 +179,7 @@ export const schema = {
     },
     styles: {
       type: 'object',
-      additionalProperties: { type: 'object' },
+      additionalProperties: { type: 'object', properties: { latency: { $ref: '#/$defs/latency' } } },
     },
     layout: { $ref: '#/$defs/layoutOptions' },
     view: {
@@ -226,6 +230,13 @@ export const schema = {
   },
   additionalProperties: true,
   $defs: {
+    latency: {
+      description: 'how long the operation takes, in milliseconds: one number, or a [min, max] range sampled per particle. A traffic event\'s own duration wins',
+      anyOf: [
+        { type: 'number', minimum: 0 },
+        { type: 'array', items: { type: 'number', minimum: 0 }, minItems: 2, maxItems: 2 },
+      ],
+    },
     color: {
       description: 'a color three.js understands: #rgb, #rrggbb, rgb(), hsl(), a CSS color name or a 0xRRGGBB number',
       anyOf: [
@@ -383,13 +394,22 @@ export function validateModel(model: any, options: ValidateOptions = {}): { vali
       else if (edgeIds.has(e.id) || ids.has(e.id)) err(`${p}.id`, `duplicate id "${e.id}"`);
       else edgeIds.add(e.id);
     }
+    if (e.latency != null && !isLatency(e.latency)) err(`${p}.latency`, LATENCY_MESSAGE);
+    if (e.style?.latency != null && !isLatency(e.style.latency)) err(`${p}.style.latency`, LATENCY_MESSAGE);
   });
   if (model.layout != null) validateLayoutOptions(model.layout, 'layout', err);
   if (model.view != null) {
     if (typeof model.view !== 'object' || Array.isArray(model.view)) err('view', 'view must be an object');
     else if (model.view.picking != null && typeof model.view.picking !== 'boolean') err('view.picking', 'picking must be a boolean');
   }
-  if (model.styles != null && (typeof model.styles !== 'object' || Array.isArray(model.styles))) err('styles', 'styles must be an object');
+  if (model.styles != null) {
+    if (typeof model.styles !== 'object' || Array.isArray(model.styles)) err('styles', 'styles must be an object');
+    else {
+      for (const [selector, style] of Object.entries<any>(model.styles)) {
+        if (style?.latency != null && !isLatency(style.latency)) err(`styles.${selector}.latency`, LATENCY_MESSAGE);
+      }
+    }
+  }
   validateAdvanced(model, err);
   if (options.strict) errors.push(...strictIssues(model, { registry: options.registry }));
 

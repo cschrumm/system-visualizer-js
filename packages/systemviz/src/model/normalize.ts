@@ -56,6 +56,8 @@ export interface EdgeModel {
   toPort?: string;
   bidirectional?: boolean;
   weight?: number;
+  /** how long the operation takes, in ms or a `[min, max]` range; an event's own `duration` wins */
+  latency?: number | [number, number];
   /** name of a material in `advanced.materials`; the edge is drawn as a tube */
   material?: string;
   style?: Record<string, any>;

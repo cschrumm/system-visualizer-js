@@ -57,6 +57,8 @@ export {
 } from './layout/index.js';
 export { builtinPrimitives, installBuiltinPrimitives, applyPrimitiveOp, stackPrimitive, queuePrimitive, topicPrimitive, treePrimitive, boxPrimitive } from './primitives/index.js';
 export { TrafficEngine, defaultColorizeNode } from './traffic/engine.js';
+export { createTimeScale } from './traffic/timescale.js';
+export type { Latency, TimeScale, TimeScaleOption } from './traffic/timescale.js';
 export { svgRenderer, renderToString, describeScene, shapePath, makeProjection, computeViewBox, SvgRendererInstance } from './svg/index.js';
 export {
   createSource,

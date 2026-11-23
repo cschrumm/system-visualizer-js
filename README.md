@@ -215,8 +215,11 @@ viz.traffic.setRate('api->orders', 25, { errorRatio: 0.05 }); // rate mode
 viz.traffic.replay({ from: Date.now() - 60000, speed: 4 });   // replay; .pause() .play() .seek() .live()
 ```
 
-- Color by kind or status, particle size by payload size, speed by latency
-  (clamped so slow calls do not crawl), node color as decaying heat for request
+- Color by kind or status, particle size by payload size, and speed by how
+  long the operation takes: a traversal's `duration`, or `latency` declared on
+  an edge, style or edge kind (`api -> db : read latency=25`). A log time
+  scale keeps 2 ms, 25 ms and 1.5 s visibly different; `traffic.timeScale`
+  switches to `linear` or `clamp`. Node color is decaying heat for request
   rate and error ratio (`hooks.colorizeNode` to override).
 - Edge kinds carry primitive operations: `publish`/`enqueue` enqueue into the
   target queue on arrival, `consume`/`dequeue` dequeue on departure, `push`/`pop`

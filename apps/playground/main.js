@@ -23,7 +23,7 @@ database db "Postgres" @data
 cache redis "Redis" @data
 
 web -> gw : call "HTTPS"
-gw -> api : call
+gw -> api : call latency=40
 group checkout "Checkout" dir=right {
   api -> orders : publish
   orders -> worker : consume
@@ -34,13 +34,13 @@ events -> mailer : consume
 events -> billing : consume
 worker -> frames : push
 frames -> worker : pop
-worker -> db : write
-api -> redis : read
-api -> db : read
-billing -> db : write
+worker -> db : write latency=[20, 120]
+api -> redis : read latency=2
+api -> db : read latency=25
+billing -> db : write latency=1500
 worker -> worker : retry
 
-style publish color=#f59e0b dashed
+style publish color=#f59e0b dashed latency=8
 layout engine=layered dir=down nodeGap=40 rankGap=70 layerGap=160
 advanced {
   flags picking
@@ -89,7 +89,8 @@ const flows = [
 function produce(tick) {
   const [from, to, kind] = flows[tick % flows.length];
   const err = Math.random() < 0.08;
-  return { from, to, kind, status: err ? 'error' : 'ok', duration: 200 + Math.random() * 1200, size: Math.random() < 0.2 ? 200000 : 2000, payload: `m${tick}` };
+  // no duration: each edge's latency in the model sets how fast its particles move
+  return { from, to, kind, status: err ? 'error' : 'ok', size: Math.random() < 0.2 ? 200000 : 2000, payload: `m${tick}` };
 }
 
 $('traffic').onclick = () => {

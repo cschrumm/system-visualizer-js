@@ -40,7 +40,7 @@ export const STRICT_KEYS = {
   model: new Set(['$schema', 'version', 'layers', 'nodes', 'edges', 'groups', 'styles', 'layout', 'view', 'advanced', 'title', ...COMMON]),
   layer: new Set(['id', 'z', 'label', ...COMMON]),
   node: new Set(['id', 'kind', 'label', 'layer', 'parent', 'width', 'height', 'depth', 'x', 'y', 'pinned', 'capacity', 'items', 'longRunning', 'orthogonal', 'uprightHeight', 'uprightMinScale', 'material', 'ports', 'style', ...COMMON]),
-  edge: new Set(['id', 'from', 'to', 'kind', 'label', 'fromPort', 'toPort', 'bidirectional', 'weight', 'material', 'style', ...COMMON]),
+  edge: new Set(['id', 'from', 'to', 'kind', 'label', 'fromPort', 'toPort', 'bidirectional', 'weight', 'latency', 'material', 'style', ...COMMON]),
   group: new Set(['id', 'kind', 'label', 'layer', 'parent', 'children', 'collapsed', 'layout', 'style', ...COMMON]),
 };
 

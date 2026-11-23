@@ -190,6 +190,9 @@
           "weight": {
             "type": "number"
           },
+          "latency": {
+            "$ref": "#/$defs/latency"
+          },
           "material": {
             "type": "string",
             "description": "name of a material in advanced.materials; draws the edge as a tube"
@@ -250,7 +253,12 @@
     "styles": {
       "type": "object",
       "additionalProperties": {
-        "type": "object"
+        "type": "object",
+        "properties": {
+          "latency": {
+            "$ref": "#/$defs/latency"
+          }
+        }
       }
     },
     "layout": {
@@ -3582,6 +3590,24 @@
   },
   "additionalProperties": true,
   "$defs": {
+    "latency": {
+      "description": "how long the operation takes, in milliseconds: one number, or a [min, max] range sampled per particle. A traffic event's own duration wins",
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      ]
+    },
     "color": {
       "description": "a color three.js understands: #rgb, #rrggbb, rgb(), hsl(), a CSS color name or a 0xRRGGBB number",
       "anyOf": [

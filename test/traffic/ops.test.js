@@ -39,10 +39,10 @@ describe('traffic engine: primitives, modes and hooks', () => {
     expect(viz.traffic.particles.length).toBe(1);
     const p = viz.traffic.particles[0];
     const start = { ...p.pos };
-    advance(200);
+    advance(400);
     expect(p.t).toBeGreaterThan(0.3);
     expect(p.pos.x !== start.x || p.pos.y !== start.y).toBe(true);
-    advance(600);
+    advance(800);
     expect(viz.traffic.particles.length).toBe(0);
   });
   it('heats nodes on arrival and decays', async () => {

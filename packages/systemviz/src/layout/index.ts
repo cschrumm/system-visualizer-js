@@ -164,14 +164,15 @@ export async function runLayout(graph: SystemGraph, ctx: LayoutContext): Promise
         const width = g.width ?? kind.width ?? 130;
         const height = g.height ?? kind.height ?? 56;
         placed.set(id, { rel: { x: 0, y: 0 }, width, height, depth: kind.depth ?? 24, items: [], meta: {} });
-        lg.nodes.push({ id, width, height, data: g });
+        lg.nodes.push({ id, width, height, x: g.x, y: g.y, pinned: g.pinned, data: g });
       } else {
         const inner = await layoutContainer(id, g.children.filter((c) => graph.has(c)), options, id);
         const header = g.label ? (options.headerHeight ?? 22) : 0;
         const width = inner.width + options.padding * 2;
         const height = inner.height + options.padding * 2 + header;
         placed.set(id, { rel: { x: 0, y: 0 }, width, height, depth: 8, items: [], meta: { header } });
-        lg.nodes.push({ id, width, height, data: g });
+        // a group's x/y pin its center, as for nodes (manual engine; force with `pinned`)
+        lg.nodes.push({ id, width, height, x: g.x, y: g.y, pinned: g.pinned, data: g });
       }
     }
     const memberSet = new Set(memberIds);

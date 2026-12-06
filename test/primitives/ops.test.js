@@ -8,7 +8,7 @@ describe('primitive micro layouts', () => {
   it('stack hides frames beyond capacity and reports the top', () => {
     const r = stackMicroLayout({ id: 's', kind: 'stack', items: ['a', 'b', 'c', 'd'], capacity: 2 }, ctx);
     expect(r.items.map((i) => i.label)).toEqual(['c', 'd']);
-    expect(r.meta).toEqual({ hidden: 2, top: 'd', scale: 1 });
+    expect(r.meta).toEqual({ hidden: 2, overflow: 2, top: 'd', scale: 1 });
     expect(r.items[0].y).toBeGreaterThan(r.items[1].y); // bottom-up
   });
   it('queue caps slots at 12 and reports fill and overflow', () => {
@@ -18,6 +18,20 @@ describe('primitive micro layouts', () => {
     expect(r.meta).toMatchObject({ overflow: 2, fill: 0.7, depthCount: 14, capacity: 20 });
     const empty = queueMicroLayout({ id: 'q', kind: 'queue', capacity: 3 }, ctx);
     expect(empty.items.map((i) => i.ghost)).toEqual([true, true, true]);
+  });
+  it('a flat queue with a wider explicit width spreads its slots over it at fixed places', () => {
+    const queue = (n, extra = {}) => queueMicroLayout({ id: 'q', kind: 'queue', width: 1000, items: Array.from({ length: n }, (_, i) => `m${i}`), ...extra }, ctx);
+    const xs = (r) => r.items.map((i) => i.x);
+    // twelve cells across 1000 - 2 × 8 padding: the first slot centers in the first cell
+    expect(queue(1).items[0].x).toBeCloseTo(-500 + 8 + 984 / 24, 6);
+    expect(xs(queue(5)).slice(0, 1)).toEqual(xs(queue(1))); // slots keep their places as the queue fills
+    expect(xs(queue(12)).at(-1)).toBeCloseTo(500 - 8 - 984 / 24, 6);
+    expect(queue(3).items[0].width).toBe(42); // slots grow, up to 3× their default width
+    // a capacity sets the number of cells; orthogonal queues and narrow widths keep the packed row
+    const capped = queue(2, { capacity: 4 });
+    expect(capped.items[1].x - capped.items[0].x).toBeCloseTo(984 / 4, 6);
+    const packed = queueMicroLayout({ id: 'q', kind: 'queue', width: 100, items: ['a', 'b'] }, ctx);
+    expect(packed.items[1].x - packed.items[0].x).toBe(17);
   });
   it('capacity is optional: without it queues and stacks size to their items', () => {
     const stack = (n) => stackMicroLayout({ id: 's', kind: 'stack', items: Array.from({ length: n }, (_, i) => `f${i}`) }, ctx);

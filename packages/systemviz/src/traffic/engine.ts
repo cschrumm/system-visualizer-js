@@ -91,7 +91,7 @@ export interface TrafficOptions {
   defaultTravel?: number;
   /** how real durations map to screen time (default `'log'`) */
   timeScale?: TimeScaleOption;
-  /** per second */
+  /** heat decay per second of play time */
   heatDecay?: number;
   /** events/second above which auto mode switches to rate mode */
   autoThreshold?: number;
@@ -123,7 +123,13 @@ export interface TrafficState {
   edgeStats: Map<string, EdgeStats>;
   mode: 'event' | 'rate';
   eventsPerSecond: number;
-  timeline: { mode: 'live' | 'replay'; playing: boolean; speed: number; time: number; start: number; end: number };
+  /**
+   * `elapsed` is the play time in ms: the sum of `dt × speed` while playing. It
+   * stops while paused and runs slower or faster with the speed, in live and
+   * replay mode alike, so it is the clock to schedule against when particles
+   * must stay in step with something else.
+   */
+  timeline: { mode: 'live' | 'replay'; playing: boolean; speed: number; time: number; start: number; end: number; elapsed: number };
 }
 
 /**
@@ -150,6 +156,8 @@ export class TrafficEngine {
   eventsPerSecond = 0;
   _inHeat = 0;
   now = 0;
+  /** play time in ms: the sum of `dt × speed` while playing (see `timeline.elapsed`) */
+  elapsed = 0;
   _random: () => number;
   _timeline: { mode: 'live' | 'replay'; playing: boolean; speed: number; time: number; cursor: number } = { mode: 'live', playing: true, speed: 1, time: 0, cursor: 0 };
   hooks: { onTraversal?: (ev: Traversal) => boolean | void } = {};
@@ -253,13 +261,15 @@ export class TrafficEngine {
       time: tl.mode === 'live' ? this.now : tl.time,
       start: this.log.length ? this.log[0].ts ?? 0 : 0,
       end: this.log.length ? this.log[this.log.length - 1].ts ?? 0 : 0,
+      elapsed: this.elapsed,
     };
   }
 
   /** Replay the buffered log from a timestamp. */
   replay(opts: { from?: number; speed?: number } = {}): this {
     const from = opts.from ?? (this.log[0]?.ts ?? 0);
-    this._timeline = { mode: 'replay', playing: true, speed: opts.speed ?? 1, time: from, cursor: this._cursorFor(from) };
+    const speed = checkSpeed(opts.speed ?? 1, 'replay');
+    this._timeline = { mode: 'replay', playing: true, speed, time: from, cursor: this._cursorFor(from) };
     this.particles = [];
     this._queue = this._queue.filter((e) => 'type' in e);
     return this;
@@ -275,24 +285,36 @@ export class TrafficEngine {
     return this;
   }
 
+  /** Resume the play clock (live or replay). */
   play(): this {
     this._timeline.playing = true;
     return this;
   }
 
+  /**
+   * Freeze the play clock, live or replay: particles stop where they are, heat
+   * stops decaying and rate mode stops spawning. Events still arrive; their
+   * particles wait at the start of the edge until `play()`.
+   */
   pause(): this {
     this._timeline.playing = false;
     return this;
   }
 
+  /**
+   * Speed of the play clock, live or replay: `2` doubles, `0.25` slows to a
+   * quarter, `0` freezes like `pause()`. Particles, heat decay and rate-mode
+   * spawning all follow it.
+   */
   setSpeed(speed: number): this {
-    this._timeline.speed = speed;
+    this._timeline.speed = checkSpeed(speed, 'setSpeed');
     return this;
   }
 
-  /** Return to live mode. */
-  live(): this {
-    this._timeline = { mode: 'live', playing: true, speed: 1, time: this.now, cursor: this.log.length };
+  /** Return to live mode. Particles are cleared; the speed is reset to `speed` (default 1). */
+  live(opts: { speed?: number } = {}): this {
+    const speed = checkSpeed(opts.speed ?? 1, 'live');
+    this._timeline = { mode: 'live', playing: true, speed, time: this.now, cursor: this.log.length };
     this.particles = [];
     return this;
   }
@@ -323,10 +345,13 @@ export class TrafficEngine {
     this.now = now;
     dt = clamp(dt, 0, 250);
     const tl = this._timeline;
+    // the play clock: live and replay both advance by dt × speed while playing
+    const simDt = tl.playing ? dt * tl.speed : 0;
+    this.elapsed += simDt;
 
     // replay: feed log events whose timestamp passed
-    if (tl.mode === 'replay' && tl.playing) {
-      tl.time += dt * tl.speed;
+    if (tl.mode === 'replay' && simDt > 0) {
+      tl.time += simDt;
       while (tl.cursor < this.log.length && (this.log[tl.cursor].ts ?? 0) <= tl.time) {
         this._queue.push(this.log[tl.cursor]);
         tl.cursor++;
@@ -355,10 +380,9 @@ export class TrafficEngine {
     }
 
     // advance particles
-    const speed = tl.mode === 'replay' ? tl.speed : 1;
     const alive: Particle[] = [];
     for (const p of this.particles) {
-      p.elapsed += dt * speed;
+      p.elapsed += simDt;
       p.t = p.elapsed / p.travel;
       if (p.t >= 1) {
         p.t = 1;
@@ -375,7 +399,7 @@ export class TrafficEngine {
       for (const [edgeId, s] of this.edgeStats) {
         const rate = s.configuredRate ?? s.rate;
         if (!(rate > 0) || !this._polylines.has(edgeId)) continue;
-        s.accumulator += (rate * dt * speed) / 1000;
+        s.accumulator += (rate * simDt) / 1000;
         while (s.accumulator >= 1 && this.particles.length < this.options.maxParticles) {
           s.accumulator -= 1;
           const errRatio = s.configuredErrorRatio ?? s.errorRatio;
@@ -386,8 +410,8 @@ export class TrafficEngine {
       }
     }
 
-    // decay
-    const decay = Math.exp((-this.options.heatDecay * dt) / 1000);
+    // decay (per second of play time)
+    const decay = Math.exp((-this.options.heatDecay * simDt) / 1000);
     for (const s of this.nodeStats.values()) decayStats(s, decay, this.options.heatDecay);
     for (const s of this.edgeStats.values()) decayStats(s, decay, this.options.heatDecay);
 
@@ -578,6 +602,12 @@ export class TrafficEngine {
       s.errors++;
     }
   }
+}
+
+/** A finite speed of at least 0, else a RangeError naming the caller. */
+function checkSpeed(speed: unknown, caller: string): number {
+  if (typeof speed !== 'number' || !Number.isFinite(speed) || speed < 0) throw new RangeError(`${caller}: speed must be a finite number >= 0, got ${String(speed)}`);
+  return speed;
 }
 
 /** A structural event (`{ type, ... }`) rather than a traversal. */

@@ -245,6 +245,28 @@
           },
           "style": {
             "type": "object"
+          },
+          "x": {
+            "type": "number",
+            "description": "center x in the parent: places the group with the manual engine (pinned with force)"
+          },
+          "y": {
+            "type": "number",
+            "description": "center y in the parent: places the group with the manual engine (pinned with force)"
+          },
+          "pinned": {
+            "type": "boolean",
+            "description": "keep x/y fixed with engines that honour pinning (force)"
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0,
+            "description": "size of the box drawn while the group is collapsed or empty"
+          },
+          "height": {
+            "type": "number",
+            "minimum": 0,
+            "description": "size of the box drawn while the group is collapsed or empty"
           }
         },
         "additionalProperties": true
@@ -3571,6 +3593,153 @@
             }
           },
           "additionalProperties": true
+        },
+        "toneMapping": {
+          "type": "object",
+          "description": "how lit (HDR) colors map to the screen",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "type": {
+              "enum": [
+                "none",
+                "linear",
+                "reinhard",
+                "cineon",
+                "aces",
+                "agx",
+                "neutral"
+              ]
+            },
+            "exposure": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "environment": {
+          "type": "object",
+          "description": "image-based light and reflections for Standard and Physical materials (WebGL)",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "preset": {
+              "enum": [
+                "room"
+              ]
+            },
+            "intensity": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "fog": {
+          "type": "object",
+          "description": "fog in the perspective view; near/far default to the fitted view, density switches to exponential fog",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "near": {
+              "type": "number",
+              "minimum": 0
+            },
+            "far": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "density": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "ground": {
+          "type": "object",
+          "description": "a lit plane under the lowest layer that receives shadows, with an optional grid",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "roughness": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "metalness": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "offset": {
+              "type": "number",
+              "minimum": 0
+            },
+            "margin": {
+              "type": "number",
+              "minimum": 0
+            },
+            "grid": {
+              "type": "boolean"
+            },
+            "gridColor": {
+              "$ref": "#/$defs/color"
+            },
+            "gridOpacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "gridCell": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "bloom": {
+          "type": "object",
+          "description": "glow around pixels brighter than threshold (WebGL)",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "strength": {
+              "type": "number",
+              "minimum": 0
+            },
+            "radius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "threshold": {
+              "type": "number",
+              "minimum": 0
+            },
+            "particleIntensity": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
         },
         "flags": {
           "type": "object",

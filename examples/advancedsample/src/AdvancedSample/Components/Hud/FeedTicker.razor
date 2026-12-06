@@ -1,0 +1,24 @@
+@using AdvancedSample.Simulation
+@* The latest fictitious payments from the feed, newest first. *@
+<div class="ticker-row panel glass" aria-live="off" aria-label="Latest payments">
+    <span class="muted">Feed</span>
+    <ol>
+        @foreach (var p in Payments.Take(6))
+        {
+            <li @key="p.TxnId">
+                <span class="num">@p.TxnId</span>
+                <span class="merchant">@p.Merchant</span>
+                <span class="num">@Fmt.Money(p.Amount, p.Currency)</span>
+                <span class="muted num">••@p.CardLast4 · @p.Country</span>
+                @if (p.Malformed)
+                {
+                    <span class="status warning"><Icon Name="warning" /> malformed</span>
+                }
+            </li>
+        }
+    </ol>
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<Payment> Payments { get; set; } = [];
+}

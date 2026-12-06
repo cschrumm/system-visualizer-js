@@ -1,0 +1,6 @@
+.ticker-row { display: flex; align-items: center; gap: 12px; padding: 6px 12px; font-size: 11px; overflow: hidden; }
+ol { display: flex; gap: 18px; list-style: none; margin: 0; padding: 0; white-space: nowrap; overflow: hidden; }
+li { display: inline-flex; gap: 6px; align-items: center; }
+li:nth-child(n+3) { opacity: 0.75; }
+li:nth-child(n+5) { opacity: 0.5; }
+.merchant { color: var(--text-primary); }

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { camelCase } from '../util/ids.js';
-import { canonicalType, LIGHT_TYPES, MATERIAL_TYPES, DEFAULT_LIGHTS } from '../model/advanced.js';
+import { canonicalType, LIGHT_TYPES, MATERIAL_TYPES, DEFAULT_LIGHTS, TONE_MAPPING_TYPES, ENVIRONMENT_PRESETS } from '../model/advanced.js';
 import { tokenize, DslError } from './tokenize.js';
 import { strictIssues } from '../model/strict.js';
 import type { Token } from './tokenize.js';
 import type { Registry, DslKeywordHandler } from '../registry.js';
+
+/** Statements in `advanced { }` that set one section's settings, by model key. */
+const SETTINGS_STATEMENTS = new Set(['shadow', 'toneMapping', 'environment', 'fog', 'ground', 'bloom']);
 
 export interface ParseOptions {
   /** provides custom keywords and kinds */
@@ -242,8 +245,8 @@ class Parser {
   }
 
   /**
-   * `advanced { lights { ... } materials { ... } shadow ... flags ... }`, stored sparse in
-   * `model.advanced`; `resolveAdvanced()` adds the defaults.
+   * `advanced { lights { ... } materials { ... } shadow ... tone-mapping ... flags ... }`, stored
+   * sparse in `model.advanced`; `resolveAdvanced()` adds the defaults.
    */
   parseAdvanced(): void {
     this.next();
@@ -256,10 +259,17 @@ class Parser {
         this.parseBlock(key, () => this.parseAdvancedEntry(key, list));
         return;
       }
-      if (t.type === 'id' && t.value === 'shadow') {
+      // settings statements: writing one turns the section on (`shadow`, `bloom strength=1`)
+      const section = t.type === 'id' ? camelCase(t.value) : '';
+      if (SETTINGS_STATEMENTS.has(section)) {
         const { attrs } = this.parseAttrs();
         this.endStatement();
-        adv.shadow = { ...(adv.shadow ?? {}), enabled: true, ...attrs };
+        // a bare operator or preset names it: `tone-mapping agx`, `environment room`
+        const names: readonly string[] = section === 'toneMapping' ? TONE_MAPPING_TYPES : section === 'environment' ? ENVIRONMENT_PRESETS : [];
+        const named = names.find((n) => attrs[n] === true);
+        if (named) delete attrs[named];
+        const name = named ? { [section === 'toneMapping' ? 'type' : 'preset']: named } : {};
+        adv[section] = { ...(adv[section] ?? {}), enabled: true, ...name, ...attrs };
         return;
       }
       // `flags picking=false`: viewer switches (a bare name turns it on)
@@ -269,7 +279,7 @@ class Parser {
         adv.flags = { ...(adv.flags ?? {}), ...attrs };
         return;
       }
-      this.fail(t, `Expected "lights", "materials", "shadow" or "flags" inside advanced, got "${t.value}"`);
+      this.fail(t, `Expected "lights", "materials", "shadow", "tone-mapping", "environment", "fog", "ground", "bloom" or "flags" inside advanced, got "${t.value}"`);
     });
   }
 

@@ -16,10 +16,11 @@ import {
   WebGLRenderer,
 } from 'three';
 import { defaultColorizeNode } from '../theme.js';
-import { easeInOutCubic, clamp } from '../util/math.js';
+import { easeInOutCubic, easeOutCubic, clamp } from '../util/math.js';
 import { resolveAdvanced, FLAG_DEFAULTS } from '../model/advanced.js';
 import * as adv from './advanced.js';
 import * as build from './build.js';
+import * as effects from './effects.js';
 import * as cam from './camera.js';
 import * as input from './input.js';
 import { SHAPES, geometryFor } from './geometry.js';
@@ -27,12 +28,13 @@ import { isCanvas } from '../util/dom.js';
 
 export { makeLabelSprite } from './labels.js';
 
-import type { BufferGeometry, Material, Mesh, Object3D } from 'three';
+import type { BufferGeometry, Fog, FogExp2, Material, Mesh, Object3D, Sprite, WebGLRenderTarget } from 'three';
 import type { RendererContext, RendererFactory, RendererInstance } from '../viz.js';
 import type { PositionedScene, PositionedNode } from '../layout/scene.js';
 import type { Theme } from '../theme.js';
 import type { TrafficState } from '../traffic/engine.js';
 import type { ItemTransform } from './build.js';
+import type { BloomChain } from './postprocessing.js';
 
 export interface ThreeOptions {
   camera?: 'orthographic' | 'perspective';
@@ -122,8 +124,15 @@ export class ThreeRendererInstance implements RendererInstance {
   arrowGeometry: ConeGeometry;
   nodeMeshes: { mesh: InstancedMesh, ids: string[] }[];
   nodeIndex: Map<string, { mesh: InstancedMesh, index: number }>;
-  /** item boxes (queue slots, stack frames, tree nodes), with keys and targets for transitions */
-  itemMeshes: { mesh: InstancedMesh, keys: string[], targets: ItemTransform[], ghost: boolean, leaving?: boolean }[];
+  /**
+   * item boxes (queue slots, stack frames, tree nodes), with keys and targets for transitions;
+   * `leaving` meshes hold removed items shrinking away on their own clock (`start`, `duration`)
+   */
+  itemMeshes: { mesh: InstancedMesh, keys: string[], targets: ItemTransform[], ghost: boolean, leaving?: boolean, start?: number, duration?: number }[];
+  /** objects built by `buildItems` (item meshes, tree links), replaced by `updateItems` */
+  itemObjects: Object3D[];
+  /** "+n" overflow badges by node id */
+  badges: Map<string, Sprite>;
   labelObjects: Map<string, Object3D>;
   disposables: Object3D[];
   lastColors: Map<string, string>;
@@ -133,7 +142,10 @@ export class ThreeRendererInstance implements RendererInstance {
   _tmpQuat: Quaternion;
   _tmpScale: Vector3;
   _tmpColor: Color;
-  _tween: { from: Map<string, { x: number, y: number, z: number }>, items: Map<string, ItemTransform>, start: number, duration: number } | null;
+  /** node, group and label transition after a layout */
+  _tween: { from: Map<string, { x: number, y: number, z: number }>, start: number, duration: number } | null;
+  /** item transition after a layout or an item update */
+  _itemTween: { from: Map<string, ItemTransform>, start: number, duration: number } | null;
   _selected: string | null;
   _hovered: string | null;
   /** nodes whose color must be recomputed even without traffic stats */
@@ -154,6 +166,19 @@ export class ThreeRendererInstance implements RendererInstance {
   defaultMaterial: Material;
   advanced: ReturnType<typeof resolveAdvanced>;
   _advancedKey: string | null;
+  /** fog from `advanced.fog`; on the scene only under the perspective camera */
+  fog: Fog | FogExp2 | null = null;
+  /** scene radius for automatic fog distances */
+  _fogRadius = 0;
+  /** the bloom post-processing chain once loaded (`advanced.bloom`) */
+  bloom: BloomChain | null = null;
+  _bloomLoad: Promise<void> | null = null;
+  /** prefiltered environment map (`advanced.environment`) once loaded */
+  _envTarget: WebGLRenderTarget | null = null;
+  _envLoad: Promise<void> | null = null;
+  _envPreset: string | null = null;
+  /** resolves when the environment and bloom loads started by the last model change are done */
+  effectsReady: Promise<void> = Promise.resolve();
 
   constructor(ctx: RendererContext, options: ThreeOptions) {
     this.id = 'three';
@@ -241,7 +266,8 @@ export class ThreeRendererInstance implements RendererInstance {
     this.itemMaterial = new MeshLambertMaterial({ color: new Color(this.theme.item.fill) });
     this.ghostMaterial = new MeshBasicMaterial({ color: new Color(this.theme.item.stroke), transparent: true, opacity: 0.25 });
     this.particleGeometry = new SphereGeometry(1, 10, 8);
-    this.particleMaterial = new MeshBasicMaterial({ color: 0xffffff });
+    // particles keep their exact colors under tone mapping; with bloom they are drawn brighter than white
+    this.particleMaterial = new MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
     this.particles = new InstancedMesh(this.particleGeometry, this.particleMaterial, this.options.maxParticles);
     this.particles.count = 0;
     this.particles.frustumCulled = false;
@@ -251,6 +277,8 @@ export class ThreeRendererInstance implements RendererInstance {
     this.nodeMeshes = [];
     this.nodeIndex = new Map();
     this.itemMeshes = [];
+    this.itemObjects = [];
+    this.badges = new Map();
     this.labelObjects = new Map();
     this.disposables = [];
     this.lastColors = new Map();
@@ -261,6 +289,7 @@ export class ThreeRendererInstance implements RendererInstance {
     this._tmpScale = new Vector3();
     this._tmpColor = new Color();
     this._tween = null;
+    this._itemTween = null;
     this._selected = null;
     this._hovered = null;
     this._recolor = new Set();
@@ -302,6 +331,8 @@ export class ThreeRendererInstance implements RendererInstance {
     this.theme = theme;
     this.three.background = new Color(theme.background);
     this.itemMaterial.color.set(theme.item.fill);
+    // fog and ground colors default to the theme's
+    this._advancedKey = null;
     if (this.scene) this.setScene(this.scene, { animate: false });
   }
 
@@ -315,8 +346,12 @@ export class ThreeRendererInstance implements RendererInstance {
       const from = new Map<string, { x: number, y: number, z: number }>();
       for (const n of prev?.nodes ?? []) from.set(n.id, { x: n.x, y: n.y, z: n.z });
       for (const g of prev?.groups ?? []) from.set(g.id, { x: g.x, y: g.y, z: g.z });
-      this._tween = { from, items: items!, start: -1, duration: this.options.transition };
-    } else this._tween = null;
+      this._tween = { from, start: -1, duration: this.options.transition };
+      this._itemTween = { from: items!, start: -1, duration: this.options.transition };
+    } else {
+      this._tween = null;
+      this._itemTween = null;
+    }
     adv.applyAdvanced(this);
     build.buildScene(this, scene);
     if (items) {
@@ -324,6 +359,7 @@ export class ThreeRendererInstance implements RendererInstance {
       build.tweenItems(this, items, 0);
     }
     adv.placeLights(this);
+    effects.placeEffects(this);
     this.lastColors.clear();
     if (this.options.autoFit && (!prev || this._fitRequested)) {
       this.fit();
@@ -334,6 +370,24 @@ export class ThreeRendererInstance implements RendererInstance {
     cam.followPick(this, animate);
   }
 
+  /**
+   * Only items changed (see `RendererInstance.updateItems`): rebuild the item
+   * boxes and badges and move them from where they are, leaving nodes, edges,
+   * labels and lights untouched.
+   */
+  updateItems(scene: PositionedScene, opts: { animate?: boolean; nodes?: ReadonlySet<string> } = {}) {
+    if (scene !== this.scene) return this.setScene(scene, { animate: opts.animate });
+    const animate = (opts.animate ?? true) && this.options.transition > 0;
+    const from = animate ? build.itemSnapshot(this) : null;
+    build.clearItems(this);
+    build.buildItems(this, scene);
+    if (from) {
+      build.addLeavingItems(this, from);
+      build.tweenItems(this, from, 0);
+      this._itemTween = { from, start: -1, duration: this.options.transition };
+    } else this._itemTween = null;
+  }
+
   // -------------------------------------------------------------- frame
 
   frame(state: TrafficState) {
@@ -341,7 +395,11 @@ export class ThreeRendererInstance implements RendererInstance {
     this._tick(state);
     cam.tickCamera(this, state.now);
     this.controls?.update?.();
-    this.renderer?.render?.(this.three, this.camera);
+    effects.updateFog(this);
+    if (this.bloom) {
+      this.bloom.renderPass.camera = this.camera;
+      this.bloom.composer.render(state.dt / 1000);
+    } else this.renderer?.render?.(this.three, this.camera);
   }
 
   _tick(state: TrafficState) {
@@ -373,9 +431,19 @@ export class ThreeRendererInstance implements RendererInstance {
         const z = ud.base.z + (from.z - el.z) * (1 - k);
         obj.position.copy(this._pos(x, y, z)).y += ud.lift ?? 0;
       }
-      build.tweenItems(this, tween.items, k);
       if (t >= 1) this._tween = null;
     }
+    const itemTween = this._itemTween;
+    if (itemTween) {
+      // the frame that starts the tween already counts: an update lands every frame on a busy queue
+      if (itemTween.start < 0) itemTween.start = state.now - (state.dt || 16);
+      const t = clamp((state.now - itemTween.start) / itemTween.duration, 0, 1);
+      // ease-out: each update restarts the tween from where the boxes are, and a busy queue
+      // updates every frame, so the motion has to make real progress from its first frame
+      build.tweenItems(this, itemTween.from, easeOutCubic(t));
+      if (t >= 1) this._itemTween = null;
+    }
+    build.tweenLeaving(this, state.now);
     // particles
     const ps = state.particles;
     const count = Math.min(ps.length, this.options.maxParticles);
@@ -466,7 +534,8 @@ export class ThreeRendererInstance implements RendererInstance {
   }
 
   setCamera(kind: 'orthographic' | 'perspective') {
-    return cam.setCamera(this, kind);
+    cam.setCamera(this, kind);
+    effects.syncFog(this);
   }
 
   _setupControls() {
@@ -532,11 +601,13 @@ export class ThreeRendererInstance implements RendererInstance {
   }
 
   dispose() {
+    effects.disposeEffects(this);
     this._ro?.disconnect();
     this._removeKeyListener?.();
     input.forgetPicked(this);
     build.clearRoot(this);
     for (const g of this.geometries.values()) g.dispose();
+    this.particles.dispose();
     this.particleGeometry.dispose();
     this.arrowGeometry.dispose();
     this.nodeMaterial.dispose();

@@ -1,0 +1,49 @@
+@using AdvancedSample.Simulation
+@* The headline numbers, one stat tile each: label, value, one supporting line. *@
+<div class="kpi-strip" role="list" aria-label="Pipeline totals">
+    <div class="tile panel glass" role="listitem">
+        <span class="label">Received</span>
+        <span class="value">@Fmt.Count(Totals.Received)</span>
+        <span class="sub"><span class="num">@Fmt.Rate(Totals.ReceivedPerSecond)</span>/s from the feed</span>
+    </div>
+    <div class="tile panel glass" role="listitem">
+        <span class="label">In the pipeline</span>
+        <span class="value">@Fmt.Count(Totals.InPipeline)</span>
+        <span class="sub"><span class="num">@Totals.InTransit</span> in flight</span>
+    </div>
+    <div class="tile panel glass" role="listitem">
+        <span class="label">Posted to the ledger</span>
+        <span class="value">@Fmt.Count(Totals.Written)</span>
+        <span class="sub"><span class="num">@Fmt.Rate(Totals.WrittenPerSecond)</span>/s into SQL Server</span>
+    </div>
+    <div class="tile panel glass" role="listitem">
+        <span class="label">Dead letters</span>
+        <span class="value">@Fmt.Count(Totals.DlqDepth)</span>
+        @if (Totals.DlqDepth > 0)
+        {
+            <span class="sub"><span class="status critical"><Icon Name="critical" /> waiting</span> · @Fmt.Count(Totals.DeadLettered) in total</span>
+        }
+        else
+        {
+            <span class="sub">@Fmt.Count(Totals.DeadLettered) in total · @Fmt.Count(Totals.Replayed) replayed</span>
+        }
+    </div>
+    <div class="tile panel glass" role="listitem">
+        <span class="label">End to end, p95</span>
+        <span class="value">@Fmt.Ms(Totals.EndToEndP95Ms)</span>
+        <span class="sub">median @Fmt.Ms(Totals.EndToEndP50Ms), feed to ledger</span>
+    </div>
+    <div class="tile panel glass" role="listitem">
+        <span class="label">Worker instances</span>
+        <span class="value">@Totals.Instances</span>
+        <span class="sub">@Starting starting · @Draining draining</span>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PipelineTotals Totals { get; set; } = default!;
+    [Parameter] public IReadOnlyList<StageSnapshot> Stages { get; set; } = [];
+
+    private int Starting => Stages.Sum(s => s.Instances.Count(i => i.State == InstanceState.Starting));
+    private int Draining => Stages.Sum(s => s.Instances.Count(i => i.State == InstanceState.Draining));
+}

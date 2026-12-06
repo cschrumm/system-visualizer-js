@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { LIGHT_TYPES, MATERIAL_TYPES, SHADOW_TYPES, DEFAULT_LIGHTS, LIGHT_PROPERTIES, MATERIAL_PROPERTIES, TEXTURE_PROPERTIES, UNSUPPORTED_MATERIALS, ENUM_VALUES, FLAG_NAMES, canonicalType } from './advanced.js';
+import { LIGHT_TYPES, MATERIAL_TYPES, SHADOW_TYPES, DEFAULT_LIGHTS, LIGHT_PROPERTIES, MATERIAL_PROPERTIES, TEXTURE_PROPERTIES, UNSUPPORTED_MATERIALS, ENUM_VALUES, FLAG_NAMES, EFFECT_SECTIONS, EFFECT_SETTINGS, canonicalType } from './advanced.js';
+import { didYouMean } from './strict.js';
 import type { PropertyKind } from './advanced.js';
 import { CSS_COLORS, isColorValue } from '../util/color.js';
 import { strictIssues } from './strict.js';
@@ -173,6 +174,11 @@ export const schema = {
           collapsed: { type: 'boolean' },
           layout: { $ref: '#/$defs/layoutOptions' },
           style: { type: 'object' },
+          x: { type: 'number', description: 'center x in the parent: places the group with the manual engine (pinned with force)' },
+          y: { type: 'number', description: 'center y in the parent: places the group with the manual engine (pinned with force)' },
+          pinned: { type: 'boolean', description: 'keep x/y fixed with engines that honour pinning (force)' },
+          width: { type: 'number', minimum: 0, description: 'size of the box drawn while the group is collapsed or empty' },
+          height: { type: 'number', minimum: 0, description: 'size of the box drawn while the group is collapsed or empty' },
         },
         additionalProperties: true,
       },
@@ -216,6 +222,11 @@ export const schema = {
           },
           additionalProperties: true,
         },
+        toneMapping: { type: 'object', description: 'how lit (HDR) colors map to the screen', properties: EFFECT_SETTINGS.toneMapping, additionalProperties: false },
+        environment: { type: 'object', description: 'image-based light and reflections for Standard and Physical materials (WebGL)', properties: EFFECT_SETTINGS.environment, additionalProperties: false },
+        fog: { type: 'object', description: 'fog in the perspective view; near/far default to the fitted view, density switches to exponential fog', properties: EFFECT_SETTINGS.fog, additionalProperties: false },
+        ground: { type: 'object', description: 'a lit plane under the lowest layer that receives shadows, with an optional grid', properties: EFFECT_SETTINGS.ground, additionalProperties: false },
+        bloom: { type: 'object', description: 'glow around pixels brighter than threshold (WebGL)', properties: EFFECT_SETTINGS.bloom, additionalProperties: false },
         flags: {
           type: 'object',
           description: 'viewer switches',
@@ -362,6 +373,13 @@ export function validateModel(model: any, options: ValidateOptions = {}): { vali
     groupIds.add(g.id);
     if (g.children != null && !Array.isArray(g.children)) err(`${p}.children`, 'children must be an array of ids');
     if (g.layout != null) validateLayoutOptions(g.layout, `${p}.layout`, err);
+    for (const k of ['x', 'y']) {
+      if (g[k] != null && (typeof g[k] !== 'number' || !Number.isFinite(g[k]))) err(`${p}.${k}`, `${k} must be a number`);
+    }
+    for (const k of ['width', 'height']) {
+      if (g[k] != null && (typeof g[k] !== 'number' || g[k] < 0)) err(`${p}.${k}`, `${k} must be a non-negative number`);
+    }
+    if (g.pinned != null && typeof g.pinned !== 'boolean') err(`${p}.pinned`, 'pinned must be a boolean');
   });
 
   // references
@@ -481,6 +499,21 @@ function validateAdvanced(model: any, err: (path: string, message: string) => vo
         if (s.receivers != null && !['layers', 'ground', 'none'].includes(s.receivers)) err('advanced.shadow.receivers', 'receivers must be layers, ground or none');
       }
     }
+    for (const section of EFFECT_SECTIONS) {
+      const value = a[section];
+      if (value == null) continue;
+      const p = `advanced.${section}`;
+      if (typeof value !== 'object' || Array.isArray(value)) {
+        err(p, `${section} must be an object`);
+        continue;
+      }
+      const settings = EFFECT_SETTINGS[section];
+      for (const [k, v] of Object.entries(value)) {
+        if (!settings[k]) err(`${p}.${k}`, `${section} has no setting "${k}"${didYouMean(k, Object.keys(settings))}`);
+        else checkSetting(v, settings[k], `${p}.${k}`, k, err);
+      }
+      if (section === 'fog' && typeof value.near === 'number' && typeof value.far === 'number' && value.far <= value.near) err(`${p}.far`, 'far must be greater than near');
+    }
     const f = a.flags;
     if (f != null) {
       if (typeof f !== 'object' || Array.isArray(f)) err('advanced.flags', 'flags must be an object');
@@ -500,6 +533,24 @@ function validateAdvanced(model: any, err: (path: string, message: string) => vo
   (Array.isArray(model.nodes) ? model.nodes : []).forEach((n: any, i: number) => ref(n?.material ?? n?.style?.material, `nodes[${i}].material`));
   (Array.isArray(model.edges) ? model.edges : []).forEach((e: any, i: number) => ref(e?.material ?? e?.style?.material, `edges[${i}].material`));
   if (model.styles && typeof model.styles === 'object') for (const [sel, st] of Object.entries(model.styles)) ref((st as any)?.material, `styles.${sel}.material`);
+}
+
+/**
+ * Check one effect setting against its JSON Schema fragment (see `EFFECT_SETTINGS`).
+ */
+function checkSetting(v: any, spec: Record<string, any>, path: string, key: string, err: (path: string, message: string) => void): void {
+  if (spec.$ref === '#/$defs/color') {
+    if (!isColorValue(v)) err(path, `${key} must be a color (#rrggbb, rgb(), hsl(), a CSS color name or a number)`);
+  } else if (spec.enum) {
+    if (!spec.enum.includes(v)) err(path, `${key} must be one of ${spec.enum.join(', ')}`);
+  } else if (spec.type === 'boolean') {
+    if (typeof v !== 'boolean') err(path, `${key} must be a boolean`);
+  } else if (spec.type === 'number') {
+    if (typeof v !== 'number' || !Number.isFinite(v)) err(path, `${key} must be a number`);
+    else if (spec.minimum != null && v < spec.minimum) err(path, `${key} must be at least ${spec.minimum}`);
+    else if (spec.exclusiveMinimum != null && v <= spec.exclusiveMinimum) err(path, `${key} must be greater than ${spec.exclusiveMinimum}`);
+    else if (spec.maximum != null && v > spec.maximum) err(path, `${key} must be at most ${spec.maximum}`);
+  }
 }
 
 /**

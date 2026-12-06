@@ -27,6 +27,7 @@ import {
   PCFShadowMap,
   VSMShadowMap,
 } from 'three';
+import { applyEffects } from './effects.js';
 import type { Light, Material } from 'three';
 import type { ThreeRendererInstance as R } from './index.js';
 
@@ -161,6 +162,7 @@ export function applyAdvanced(r: R) {
   }
   // compiled programs depend on the lights and the shadow setup
   for (const m of [r.nodeMaterial, r.itemMaterial, ...r.materials.values()]) m.needsUpdate = true;
+  applyEffects(r);
 }
 
 /**

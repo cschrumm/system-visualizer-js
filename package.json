@@ -25,7 +25,9 @@
     "version-packages": "changeset version",
     "release": "pnpm run build && changeset publish",
     "example": "cd examples/fastapi-site && python3 -m app",
-    "test:py": "cd examples/fastapi-site && python3 -m pytest -q"
+    "example:blazor": "dotnet run --project examples/advancedsample/src/AdvancedSample",
+    "test:py": "cd examples/fastapi-site && python3 -m pytest -q",
+    "test:dotnet": "cd examples/advancedsample && dotnet test --solution AdvancedSample.slnx"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",

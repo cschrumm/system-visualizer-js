@@ -1,0 +1,20 @@
+.stage { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.route { margin: -4px 0 0; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.meter-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; font-size: 11px; }
+.meter { position: relative; height: 8px; border-radius: 4px; background: var(--meter-track); }
+.fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--accent); transition: width 250ms linear; }
+.fill.warning { background: var(--warning); }
+.fill.critical { background: var(--critical); }
+.threshold { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text-primary); border-radius: 1px; }
+.depth { min-width: 3.2em; text-align: right; }
+
+.instances { display: flex; align-items: center; gap: 4px; min-height: 14px; }
+.instances .muted { margin-left: 6px; font-size: 11px; }
+
+.figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; margin: 0; }
+.figures div { display: flex; flex-direction: column; min-width: 0; }
+dt { font-size: 10px; color: var(--text-secondary); white-space: nowrap; }
+dd { margin: 0; font-size: 12px; }

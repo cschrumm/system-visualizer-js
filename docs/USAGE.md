@@ -25,7 +25,8 @@ Contents
 17. [Headless use and testing](#17-headless-use-and-testing)
 18. [Bundles and entry points](#18-bundles-and-entry-points)
 19. [The FastAPI example](#19-the-fastapi-example)
-20. [Troubleshooting](#20-troubleshooting)
+20. [The Blazor Server example](#20-the-blazor-server-example)
+21. [Troubleshooting](#21-troubleshooting)
 
 ---
 
@@ -218,7 +219,7 @@ and `systemviz/schema.json` is a JSON Schema (draft 2020-12) for it.
 ```
 
 `advanced` sets the lights, materials and shadows of the three.js renderer and
-its viewer `flags` ([section 4.8](#48-lights-materials-and-shadow)).
+its viewer `flags` ([section 4.8](#48-lights-materials-shadow-and-effects)).
 `flags.picking` (on by default) lets a click fly the camera to a node
 ([section 12.1](#121-threejs-renderer)). `view.picking` is its older spelling.
 
@@ -247,11 +248,11 @@ has no layers at all, one implicit layer is created.
 | `layer` | string | layer id |
 | `parent` | string | group id (alternative to listing the node in the group's `children`) |
 | `width`, `height`, `depth` | number | override the kind's size (world units) |
-| `x`, `y`, `pinned` | number, boolean | fixed center for the `manual` engine, or pinned in other engines |
+| `x`, `y`, `pinned` | number, boolean | fixed center for the `manual` engine; with `pinned`, the `force` engine keeps it there too |
 | `longRunning` | boolean | draws the node as a long-running process (pulse ring) |
 | `orthogonal` | boolean | queues, stacks and trees: in the 3D perspective view the items stand upright on a fixed base box ([section 10.1](#101-orthogonal-queues-stacks-and-trees)) |
 | `uprightHeight`, `uprightMinScale` | number | `orthogonal` items: the height they may reach before they shrink, and the smallest scale (0–1) before the layers above move up |
-| `material` | string | name of a material in `advanced.materials` ([section 4.8](#48-lights-materials-and-shadow)) |
+| `material` | string | name of a material in `advanced.materials` ([section 4.8](#48-lights-materials-shadow-and-effects)) |
 | `ports` | array | see [ports](#44-ports) |
 | `style` | object | per-node style, see [styles](#47-styles) |
 | `capacity`, `items`, `deadLetter`, `partitions`, `collapsed` | | primitive fields, see [section 10](#10-primitives-and-operations) |
@@ -337,6 +338,23 @@ A port is an object `{ id, side, position }` or a shorthand string `id`,
 | `layout` | object | the same options as the top-level `layout`, applied inside this group (engine, direction, routing, gaps, padding) |
 | `layer` | string | layer id (children inherit it) |
 | `style` | object | fill, stroke, opacity |
+| `x`, `y`, `pinned` | number, boolean | fixed center for the `manual` engine, like a node's; with `pinned`, the `force` engine keeps it there too |
+| `width`, `height` | number | size of the box drawn while the group is collapsed, or has no children |
+
+A group placed with `x`/`y` keeps its center while its children come and go:
+its size still comes from its children, laid out with the group's own
+`layout`, so it grows and shrinks around that point and nothing else moves.
+That is how a pool of autoscaling workers keeps its place:
+
+```json
+{ "id": "pool-fx", "label": "FX converters", "x": 1080, "y": 260, "children": [],
+  "layout": { "engine": "grid", "columns": 1 } }
+```
+
+Children inherit the parent's engine, so inside a `manual` scene give the group
+an engine of its own (above, one grid column); children without coordinates
+would otherwise fall back to a grid. Coordinates of a nested group are
+relative to its parent's content area.
 
 Expand or collapse at runtime with `viz.expand(id)`, `viz.collapse(id)`,
 `viz.toggle(id)` or the structural events `group.expand`, `group.collapse`,
@@ -379,10 +397,11 @@ A `style` object on the element itself overrides all selectors. Properties:
 
 Colors are CSS hex strings (`#f59e0b`) or named colors.
 
-### 4.8 Lights, materials and shadow
+### 4.8 Lights, materials, shadow and effects
 
 `advanced` controls how the three.js renderer lights and shades the scene, and
-holds its viewer switches. It has four parts, all optional. The model keeps only what you wrote;
+holds its viewer switches. All of its parts are optional: lights, materials,
+shadow, five effects (below) and flags. The model keeps only what you wrote;
 `resolveAdvanced(model.advanced)` (exported from `systemviz`) returns it with
 the defaults below filled in. Without `advanced` the scene looks exactly as it
 does by default: an ambient light, the `sun`, Lambert-shaded nodes, no shadows,
@@ -431,6 +450,36 @@ The four parts in short:
   Set `"flags": { "picking": false }` (DSL `flags picking=false`) to make clicks
   only select. Unknown flags and non-boolean values fail validation.
 
+**Effects** follow the `shadow` convention: each is off until its section sets
+`enabled: true` (in the DSL, writing the statement turns it on).
+
+```json
+"advanced": {
+  "toneMapping": { "enabled": true, "type": "agx", "exposure": 1.05 },
+  "environment": { "enabled": true, "preset": "room", "intensity": 0.5 },
+  "fog": { "enabled": true, "color": "#070b14" },
+  "ground": { "enabled": true, "color": "#0b0f17", "grid": true, "gridColor": "#1b2536" },
+  "bloom": { "enabled": true, "strength": 0.8, "radius": 0.45, "threshold": 1 }
+}
+```
+
+| Section | Settings (defaults) | What it does |
+|---|---|---|
+| `toneMapping` | `type` (`neutral`: also `none`, `linear`, `reinhard`, `cineon`, `aces`, `agx`), `exposure` (1) | maps lit, possibly brighter-than-white colors to the screen; pairs with bright lights and bloom |
+| `environment` | `preset` (`room`), `intensity` (1) | image-based light and reflections from three.js' RoomEnvironment, so metal and glass look like metal and glass. Lights Standard and Physical materials (Lambert and Phong too from three.js r183) |
+| `fog` | `color` (theme background), `near`, `far` (following the camera), or `density` for exponential fog | fades the far side of the scene and the ground's edge into the background; perspective camera only |
+| `ground` | `color` (theme layer fill), `roughness` (0.9), `metalness` (0), `opacity` (1), `offset` (2), `margin` (1.5 × the scene's extent, so fog hides the edges), `grid` (true), `gridColor` (theme layer stroke), `gridOpacity` (0.5), `gridCell` (sized to the scene) | a lit plane under the lowest layer that receives shadows (it replaces the invisible shadow catcher there), with an optional grid |
+| `bloom` | `strength` (0.8), `radius` (0.4), `threshold` (1), `particleIntensity` (5) | glow around pixels brighter than `threshold` (linear, before tone mapping). Particles are drawn `particleIntensity` times brighter than their color so they glow; emissive materials glow once `emissiveIntensity` lifts them over the threshold |
+
+`environment` and `bloom` load their three.js add-ons
+(`three/addons/environments/RoomEnvironment.js` and the post-processing
+passes) the first time a model turns them on; with an import map, map
+`three/addons/` as well. Both need a `WebGLRenderer`: with a custom
+`createRenderer` (WebGPU, say) they are skipped with a one-time warning.
+`viz.renderer.effectsReady` resolves once the loads started by the current model
+are done. With bloom on, the renderer draws through an EffectComposer whose
+output pass applies the tone mapping.
+
 Every **scalar** property of the three.js class can be set: colors, numbers,
 booleans and enums by name or constant. Texture properties and line, points,
 sprite and shader materials are not supported, and `validateModel()` reports
@@ -442,8 +491,11 @@ and the shadow settings, is in the DSL guide:
 [lights](detailed_dsl.md#42-lights), [materials](detailed_dsl.md#43-materials),
 [settings and enums](detailed_dsl.md#44-settings-values-and-enums),
 [shadows](detailed_dsl.md#45-shadows),
-[what is not supported](detailed_dsl.md#46-what-is-not-supported) and
-[flags](detailed_dsl.md#47-flags).
+[what is not supported](detailed_dsl.md#46-what-is-not-supported),
+[flags](detailed_dsl.md#47-flags) and the effects:
+[tone mapping](detailed_dsl.md#48-tone-mapping),
+[environment](detailed_dsl.md#49-environment), [fog](detailed_dsl.md#410-fog),
+[ground](detailed_dsl.md#411-ground) and [bloom](detailed_dsl.md#412-bloom).
 
 ### 4.9 Validation and normalization
 
@@ -458,7 +510,7 @@ const model = normalizeModel(json, { strict: true, defaultKind: 'service' });
   parents, children, layers, ports, `deadLetter` targets, duplicate ids,
   self-containing groups, `material` references, and in `advanced` the light
   and material types, names and every setting against the three.js class
-  ([section 4.8](#48-lights-materials-and-shadow)).
+  ([section 4.8](#48-lights-materials-shadow-and-effects)).
 - `validate(input)` from `systemviz/dsl` checks DSL text, JSON text or a model
   object in one call, for example a file a user uploads:
 
@@ -608,7 +660,7 @@ The `advanced` block takes three statements, one per line (or separated by `;`):
   or the short forms `ambient`, `directional`, `point`, `spot`, `hemisphere`,
   `rectarea`. `enabled=false` removes a light.
 - `materials { ... }`: the same forms with any material type of
-  [section 4.8](#48-lights-materials-and-shadow), written as the short name
+  [section 4.8](#48-lights-materials-shadow-and-effects), written as the short name
   (`StandardMaterial`), the three.js class (`MeshStandardMaterial`) or the
   lower-case form (`standard`, `toon`, `basic`, ...). The first is the default.
   Enum settings take names: `side=double`, `blending=additive`.
@@ -802,6 +854,12 @@ adapters:
 | `compact` | | layered: pull nodes towards their successors |
 | `engineOptions` | | passed through to adapters untouched |
 
+The `manual` engine places every node and group that has `x` and `y` with its
+center there; elements without coordinates go in a grid below them. The
+result is centered on its extent, so keep coordinates non-negative, and if
+the scene must not shift while groups grow, let fixed elements hold the
+extremes.
+
 The pipeline is:
 
 1. **Sizes**: each node gets the size of its kind, or the size computed by its
@@ -900,7 +958,7 @@ In `auto` mode the engine switches to rate mode when the incoming rate exceeds
 `autoThreshold × autoHysteresis`. Calling `setRate` with a positive rate also
 switches to rate mode. Live particles are capped at `maxParticles`.
 
-### 8.3 Replay
+### 8.3 Replay, speed and pause
 
 Every traversal is kept in a ring buffer of `logSize` entries (default 20000).
 
@@ -908,12 +966,26 @@ Every traversal is kept in a ring buffer of `logSize` entries (default 20000).
 viz.traffic.replay({ from: Date.now() - 30000, speed: 4 });
 viz.traffic.pause(); viz.traffic.play(); viz.traffic.setSpeed(2);
 viz.traffic.seek(ts);
-viz.traffic.live();                    // back to live traffic
-const { mode, playing, speed, time, start, end } = viz.traffic.timeline;
+viz.traffic.live();                    // back to live traffic at 1×; live({ speed: 0.5 }) keeps a slow motion
+const { mode, playing, speed, time, start, end, elapsed } = viz.traffic.timeline;
 ```
 
 While replaying, new live traversals are still logged but not drawn.
 Structural events are applied immediately in both modes.
+
+**Speed and pause work live too.** The engine runs a play clock that advances
+`dt × speed` per frame while playing, in live and replay mode alike: particles
+move by it, heat decays by it and rate mode spawns by it. So
+`viz.traffic.setSpeed(0.25)` puts live traffic in slow motion and `pause()`
+freezes every particle where it is (`setSpeed(0)` does the same);
+`timeline.elapsed` is that clock's total, in ms. Events that arrive while
+paused still spawn their particles, which wait at the start of the edge:
+operations bound to the spawn (`consume` dequeues) run at once, those bound to
+the arrival (`publish` enqueues) after `play()`. `setSpeed` rejects negative
+and non-finite values. A source that simulates time itself can run its clock
+at the same speed and keep its events in step with the particles (the Blazor
+example does, [section 20](#20-the-blazor-server-example)). Transitions,
+camera moves and the pulse of long-running nodes keep real time.
 
 ### 8.4 Statistics
 
@@ -925,7 +997,7 @@ viz.traffic.state();                           // the full per-frame state
 
 The per-frame state passed to `onFrame`, the `frame` event and renderers
 contains `now`, `dt`, `particles`, `nodeStats`, `edgeStats`, `mode`,
-`eventsPerSecond` and `timeline`.
+`eventsPerSecond` and `timeline` (with the play clock's `elapsed`).
 
 ### 8.5 Engine events
 
@@ -943,7 +1015,7 @@ Passed as `createSystemViz(el, { traffic: { ... } })`:
 | `minTravel`, `maxTravel` | 350, 1500 | shortest and longest screen time in ms (`log` and `clamp` scales) |
 | `defaultTravel` | 700 | screen time in ms when neither the event nor the edge gives a time |
 | `timeScale` | `log` | how real durations map to screen time: `log`, `linear`, `clamp`, an object or a function ([section 8.7](#87-time-and-latency)) |
-| `heatDecay` | 1 | per second |
+| `heatDecay` | 1 | per second of play time |
 | `autoThreshold`, `autoHysteresis` | 150, 0.6 | auto mode switching |
 | `logSize` | 20000 | replay buffer |
 | `autoEdges` | false | create edges for unroutable traversals |
@@ -1067,11 +1139,19 @@ viz.op('config', 'remove', 'app/db');           // removes the subtree
 
 Items can be any value; strings become `{ id, label }`. Behaviour worth knowing:
 
+- Item changes update `viz.scene` at once, and the renderer redraws them at
+  most once per frame, through its `updateItems` fast path when it has one: a
+  burst of operations costs one redraw, and nodes, edges and labels are not
+  rebuilt.
 - A full queue reports an overflow instead of growing. When the queue has a
   `deadLetter` node, the item is sent there as an `error` traversal along the
   edge between them (or enqueued directly when there is no edge). The FastAPI
   example shows this during its surge phase.
-- Queues and stacks draw up to 12 slots and show a `+n` badge beyond that.
+- Queues and stacks draw up to 12 slots and show a `+n` badge beyond that, in
+  SVG and in 3D (on top of an upright column, or at the corner of a flat base).
+- A flat queue given an explicit `width` wider than its slots spreads them
+  evenly over it, one cell per unit of capacity (or per drawn slot), so slots
+  keep their places as it fills: a long dead-letter trough fills end to end.
 - A topic's `publish` emits one `consume` traversal per outgoing edge, so the
   server only has to send the publish.
 - Tree `insert` under a path-string parent keeps the items as paths; under an
@@ -1108,7 +1188,10 @@ and every way to set the flag.
 
 A node without `capacity` changes size as items arrive, which triggers a
 relayout. Give it a `capacity` when it receives a lot of live traffic and you
-want the layout to stay still.
+want the layout to stay still. An unbounded `orthogonal` queue with an
+explicit `width` and `height` also stays put: its base keeps that size, its
+column grows upward (up to 12 slots and a `+n` badge), and it only relayouts
+if the column would push a layer above it.
 
 ---
 
@@ -1167,14 +1250,14 @@ const viz = createSystemViz(el, { renderer: threeRenderer({ camera: 'perspective
 | `labels` | `sprite` | `sprite` (canvas sprites), `none`, or `(node, theme) => Object3D` for troika or HTML labels |
 | `layerPlanes` | true | draw translucent planes per layer |
 | `arrows` | true | arrow heads |
-| `shadows` | model's `advanced.shadow.enabled` | turn shadows on or off, overriding the model ([section 4.8](#48-lights-materials-and-shadow)) |
+| `shadows` | model's `advanced.shadow.enabled` | turn shadows on or off, overriding the model ([section 4.8](#48-lights-materials-shadow-and-effects)) |
 | `pixelRatio`, `antialias`, `alpha` | | WebGL renderer settings |
 | `interactive` | true | picking: click selects, pointer move hovers |
 | `picking` | model's `advanced.flags.picking`, else `view.picking`, else true | click also points the camera at the node; Escape goes back (see below) |
 | `maxParticles` | 5000 | instanced particle pool |
 | `autoFit` | true | fit the camera to the first layout (later layouts keep the camera where it is) |
 | `transition` | 400 | ms for animated moves |
-| `createRenderer(canvas)` | WebGLRenderer | inject a renderer, for example a WebGPURenderer. `canvas` is the `<canvas>` passed to `createSystemViz`, else `undefined`. No custom shaders are used |
+| `createRenderer(canvas)` | WebGLRenderer | inject a renderer, for example a WebGPURenderer. `canvas` is the `<canvas>` passed to `createSystemViz`, else `undefined`. No custom shaders are used; the `environment` and `bloom` effects need a WebGLRenderer and are skipped otherwise |
 
 **Rendering into your own `<canvas>`.** Pass the canvas itself as the container and
 the three.js renderer draws into it instead of creating a canvas of its own:
@@ -1289,6 +1372,12 @@ function myRenderer(options) {
   });
 }
 ```
+
+`updateItems(scene, { animate, nodes })` is an optional fast path: only the
+`items`, `meta` and `rise` of the `nodes` changed (queue, stack and tree
+operations), never positions, sizes or edges. It is called at most once per
+frame; renderers without it get one `setScene(scene, { animate: true })`
+instead. The three.js renderer rebuilds just its item boxes and `+n` badges.
 
 Renderers never touch the model; they only read scenes and frame states.
 
@@ -1461,7 +1550,11 @@ writeFileSync('diagram.svg', renderToString(scene, { theme: viz.theme, layerMode
 With `clock: 'manual'` nothing moves until you call `viz.tick(now)`, which is
 how the test suites step time deterministically. The three.js renderer accepts
 `createRenderer` to inject a fake renderer for tests that need its scene graph
-without WebGL.
+without WebGL. Its effects need a little more of the fake: `toneMapping` and
+`toneMappingExposure` fields for tone mapping, and `isWebGLRenderer: true` (with
+`getPixelRatio()`) for environment and bloom, whose GPU work tests usually
+replace by mocking `three/postprocessing` and `three/environment` in the
+library sources (see `test/three/postprocessing.test.js`).
 
 ---
 
@@ -1485,8 +1578,9 @@ Files in `dist/`:
   define entry);
 - `systemviz.browser[.min].js`: one ESM file with `three` left as a bare import
   for import maps;
-- `systemviz.iife[.min].js`: the `SystemViz` global with three.js and
-  OrbitControls bundled, plus `THIRD_PARTY_LICENSES`.
+- `systemviz.iife[.min].js`: the `SystemViz` global with three.js,
+  OrbitControls, and the RoomEnvironment and post-processing add-ons used by
+  the `environment` and `bloom` effects bundled, plus `THIRD_PARTY_LICENSES`.
 
 Size budgets enforced in CI: core (`createSystemViz` with the SVG renderer)
 under 40 kB brotli, DSL under 8 kB, browser bundle under 60 kB.
@@ -1531,7 +1625,50 @@ structural events of [section 9](#9-structural-events-and-the-graph-api). The
 
 ---
 
-## 20. Troubleshooting
+## 20. The Blazor Server example
+
+`examples/advancedsample` is a .NET 11 Blazor Web App (Interactive Server) that
+plays a simulated card-payments platform in 3D:
+
+- a feed publishes fictitious payments into four queues;
+- four worker pools that autoscale with their queue depth sit between the
+  queues, calling external APIs on a raised layer;
+- ledger writers commit to SQL Server;
+- failures retry on a self-loop and end in a dead-letter queue that runs
+  parallel to the queues;
+- a live HUD tracks it all.
+
+Run it with `corepack pnpm build`, then
+`dotnet run --project examples/advancedsample/src/AdvancedSample`
+(http://localhost:5167).
+
+It shows several library features working together:
+
+- **Pinned layout.** The `manual` engine with pinned node and group positions
+  ([section 4.5](#45-groups-and-boxes)), so worker pools grow around their
+  centers while the rest of the scene stays put.
+- **Upright queues.** `orthogonal` queues with an explicit size, so message
+  columns rise to 12 slots and a `+n` badge without relayouts
+  ([section 10](#10-primitives-and-operations)).
+- **Slow motion.** The simulation and the particles share one clock:
+  `traffic.setSpeed()` follows the stream's speed markers, so 0.1×, 3× and pause
+  apply to both ([section 8.3](#83-replay-speed-and-pause)).
+- **Night look.** Tone mapping, environment light, fog, a lit ground and bloom
+  ([section 4.8](#48-lights-materials-shadow-and-effects)).
+- **Live scaling.** Instances arrive and leave as `node.add` / `edge.add` /
+  `node.remove` events on a one-second autoscaler tick
+  ([section 9](#9-structural-events-and-the-graph-api)).
+
+The C# simulation is deterministic and stamps every event with its sim time.
+The page replays the stream through a small playout buffer
+(`wwwroot/js/playout.js`), 250 ms behind the server. Speed, pause and queue
+checkpoints travel inside the stream as markers. The
+[example README](../examples/advancedsample/README.md) describes the protocol
+and the simulation's tuning.
+
+---
+
+## 21. Troubleshooting
 
 - **"load() expects a model object"**: parse DSL text with `parse()` from
   `systemviz/dsl` before calling `load()`.

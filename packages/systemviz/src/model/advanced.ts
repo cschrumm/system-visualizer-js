@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * `model.advanced`: lights, named materials and shadow settings for 3D renderers.
+ * `model.advanced`: lights, named materials, shadow settings and renderer
+ * effects (tone mapping, environment light, fog, ground, bloom) for 3D renderers.
  * The model stores only what the author wrote; {@link resolveAdvanced} fills in
  * the defaults below. Light positions are scene coordinates (z = elevation)
  * measured from an anchor: the element named by `at`, or the scene center.
@@ -181,12 +182,83 @@ export const DEFAULT_LIGHTS = [
 
 export const SHADOW_DEFAULTS = { enabled: false, type: 'pcf', mapSize: 2048, bias: -0.0005, normalBias: 0.02, radius: 4, opacity: 0.25, receivers: 'layers' };
 
+// ---------------------------------------------------------------- effects
+
+/**
+ * Tone mapping operators by name. The numbers are the three.js constants
+ * (`NoToneMapping` ... `NeutralToneMapping`), used as numbers so a three.js
+ * build without one of the names still loads.
+ */
+export const TONE_MAPPING_VALUES = { none: 0, linear: 1, reinhard: 2, cineon: 3, aces: 4, agx: 6, neutral: 7 } as const;
+export const TONE_MAPPING_TYPES = Object.keys(TONE_MAPPING_VALUES) as (keyof typeof TONE_MAPPING_VALUES)[];
+/** Built-in environments for image-based lighting: `room` is three.js' RoomEnvironment. */
+export const ENVIRONMENT_PRESETS = ['room'] as const;
+
+/** `tone-mapping`: how the renderer maps lit (HDR) colors to the screen. */
+export const TONE_MAPPING_DEFAULTS = { enabled: false, type: 'neutral', exposure: 1 };
+/** `environment`: image-based light and reflections for Standard and Physical materials. */
+export const ENVIRONMENT_DEFAULTS = { enabled: false, preset: 'room', intensity: 1 };
+/**
+ * `fog` (perspective camera only): `color` defaults to the theme background;
+ * `near`/`far` default to following the camera (clear up to the point it looks
+ * at, full 1.25 scene radii behind it); a `density` switches to exponential fog.
+ */
+export const FOG_DEFAULTS: { enabled: boolean; color?: string | number; near?: number; far?: number; density?: number } = { enabled: false };
+/**
+ * `ground`: a lit plane under the lowest layer that receives shadows, with an
+ * optional grid. `color` defaults to the theme's layer fill, `gridColor` to its
+ * layer stroke; `margin` (1.5 × the scene's extent, at least 400) and `gridCell`
+ * (a round size near 1/24 of the extent) are sized to the scene.
+ */
+export const GROUND_DEFAULTS: { enabled: boolean; color?: string | number; roughness: number; metalness: number; opacity: number; offset: number; margin?: number; grid: boolean; gridColor?: string | number; gridOpacity: number; gridCell?: number } = {
+  enabled: false, roughness: 0.9, metalness: 0, opacity: 1, offset: 2, grid: true, gridOpacity: 0.5,
+};
+/**
+ * `bloom`: glow around bright pixels (WebGL only). Only colors above
+ * `threshold` (linear, before tone mapping) bloom; particles are drawn
+ * `particleIntensity` times brighter so they clear it.
+ */
+export const BLOOM_DEFAULTS = { enabled: false, strength: 0.8, radius: 0.4, threshold: 1, particleIntensity: 5 };
+
+/** The effect sections of `model.advanced`, in DSL order. */
+export const EFFECT_SECTIONS = ['toneMapping', 'environment', 'fog', 'ground', 'bloom'] as const;
+export type EffectSection = (typeof EFFECT_SECTIONS)[number];
+
+const bool = { type: 'boolean' };
+const nonNegative = { type: 'number', minimum: 0 };
+const unit = { type: 'number', minimum: 0, maximum: 1 };
+const color = { $ref: '#/$defs/color' };
+/**
+ * The settings of each effect section, as JSON Schema fragments: the published
+ * schema and `validateModel()` both read them.
+ */
+export const EFFECT_SETTINGS: Readonly<Record<EffectSection, Record<string, Record<string, any>>>> = {
+  toneMapping: { enabled: bool, type: { enum: TONE_MAPPING_TYPES }, exposure: nonNegative },
+  environment: { enabled: bool, preset: { enum: [...ENVIRONMENT_PRESETS] }, intensity: nonNegative },
+  fog: { enabled: bool, color, near: nonNegative, far: { type: 'number', exclusiveMinimum: 0 }, density: nonNegative },
+  ground: {
+    enabled: bool, color, roughness: unit, metalness: unit, opacity: unit, offset: nonNegative, margin: nonNegative,
+    grid: bool, gridColor: color, gridOpacity: unit, gridCell: { type: 'number', exclusiveMinimum: 0 },
+  },
+  bloom: { enabled: bool, strength: nonNegative, radius: unit, threshold: nonNegative, particleIntensity: nonNegative },
+};
+
 /** Viewer switches in `advanced.flags`: `picking` (click flies to a node, Escape goes back). */
 export const FLAG_DEFAULTS = { picking: true };
 /** The flags `advanced.flags` accepts. */
 export const FLAG_NAMES = Object.keys(FLAG_DEFAULTS) as (keyof typeof FLAG_DEFAULTS)[];
 
-export const ADVANCED_DEFAULTS = { lights: DEFAULT_LIGHTS, materials: [], shadow: SHADOW_DEFAULTS, flags: FLAG_DEFAULTS };
+export const ADVANCED_DEFAULTS = {
+  lights: DEFAULT_LIGHTS,
+  materials: [],
+  shadow: SHADOW_DEFAULTS,
+  toneMapping: TONE_MAPPING_DEFAULTS,
+  environment: ENVIRONMENT_DEFAULTS,
+  fog: FOG_DEFAULTS,
+  ground: GROUND_DEFAULTS,
+  bloom: BLOOM_DEFAULTS,
+  flags: FLAG_DEFAULTS,
+};
 
 const ALIASES: Record<string, string> = {};
 for (const t of [...LIGHT_TYPES, ...MATERIAL_TYPES]) {
@@ -231,6 +303,11 @@ export function resolveAdvanced(advanced?: any): {
   lights: Record<string, any>[];
   materials: Record<string, any>[];
   shadow: typeof SHADOW_DEFAULTS & Record<string, any>;
+  toneMapping: typeof TONE_MAPPING_DEFAULTS;
+  environment: typeof ENVIRONMENT_DEFAULTS;
+  fog: typeof FOG_DEFAULTS;
+  ground: typeof GROUND_DEFAULTS;
+  bloom: typeof BLOOM_DEFAULTS;
   flags: typeof FLAG_DEFAULTS;
 } {
   const a = advanced ?? {};
@@ -242,5 +319,16 @@ export function resolveAdvanced(advanced?: any): {
   const materials = mergeByName([], canonical(a.materials))
     .filter((m) => m.enabled !== false && materialDefaults[m.type])
     .map((m) => ({ ...materialDefaults[m.type], ...m }));
-  return { lights, materials, shadow: { ...SHADOW_DEFAULTS, ...(a.shadow ?? {}) }, flags: { ...FLAG_DEFAULTS, ...(a.flags ?? {}) } };
+  const section = <T>(defaults: T, value: unknown): T => ({ ...defaults, ...(value && typeof value === 'object' ? value : {}) });
+  return {
+    lights,
+    materials,
+    shadow: section(SHADOW_DEFAULTS, a.shadow),
+    toneMapping: section(TONE_MAPPING_DEFAULTS, a.toneMapping),
+    environment: section(ENVIRONMENT_DEFAULTS, a.environment),
+    fog: section(FOG_DEFAULTS, a.fog),
+    ground: section(GROUND_DEFAULTS, a.ground),
+    bloom: section(BLOOM_DEFAULTS, a.bloom),
+    flags: section(FLAG_DEFAULTS, a.flags),
+  };
 }

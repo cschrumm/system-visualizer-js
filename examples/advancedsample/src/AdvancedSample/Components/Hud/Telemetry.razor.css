@@ -1,0 +1,9 @@
+.telemetry-chip {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding: 6px 10px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    border-radius: 8px;
+}

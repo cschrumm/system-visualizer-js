@@ -1,0 +1,135 @@
+@using AdvancedSample.Simulation
+@* The control row above the scene: clock, pause, speed, feed, surge, chaos, autopilot, DLQ and view controls. *@
+<div class="controls">
+    <div class="brand">
+        <strong>Payments pipeline</strong>
+        <span class="muted">systemviz · Blazor</span>
+    </div>
+
+    <div class="group" role="group" aria-label="Simulation clock">
+        <button class="btn icon-btn" title="@(Paused ? "Resume" : "Pause")" aria-label="@(Paused ? "Resume" : "Pause")" @onclick="() => OnTogglePause.InvokeAsync()">
+            <Icon Name="@(Paused ? "play" : "pause")" Size="14" />
+        </button>
+        <div class="seg" role="radiogroup" aria-label="Speed">
+            @foreach (var s in Speeds)
+            {
+                var speed = s;
+                <button role="radio" aria-checked="@(Math.Abs(Speed - speed) < 1e-6 ? "true" : "false")" class="@(Math.Abs(Speed - speed) < 1e-6 ? "on" : null)" @onclick="() => OnSpeed.InvokeAsync(speed)">@Label(speed)</button>
+            }
+        </div>
+        <span class="clock num" title="Simulation time">@Clock(SimTimeMs)</span>
+    </div>
+
+    <div class="group feed" role="group" aria-label="Feed">
+        <label for="feed-rate" class="muted">Feed</label>
+        <input id="feed-rate" type="range" min="0" max="@MaxFeedRate" step="0.2" value="@_feed" @oninput="OnFeedInput" @onchange="OnFeedChange" />
+        <span class="num feed-value">@_feed.ToString("0.0")/s</span>
+        <button class="btn warn @(SurgeActive ? "on" : null)" disabled="@SurgeActive" @onclick="() => OnSurge.InvokeAsync()" title="25 s of extra payments">
+            Black Friday @(SurgeActive ? $"· {SurgeRemaining:0}s" : "")
+        </button>
+    </div>
+
+    <div class="group" role="group" aria-label="Chaos">
+        <span class="muted">Chaos</span>
+        @foreach (var chaos in Chaos)
+        {
+            var c = chaos;
+            <button class="btn warn @(c.Active ? "on" : null)" aria-pressed="@(c.Active ? "true" : "false")" title="Degrade @c.Dependency" @onclick="() => OnChaos.InvokeAsync((c.Preset, !c.Active))">@c.Label</button>
+        }
+    </div>
+
+    <div class="group" role="group" aria-label="Autopilot">
+        <button class="btn @(Autopilot ? "on" : null)" aria-pressed="@(Autopilot ? "true" : "false")" @onclick="() => OnAutopilot.InvokeAsync(!Autopilot)" title="Normal → Black Friday → Risk API outage → Recovery, until you touch a control">Autopilot</button>
+        @if (Autopilot)
+        {
+            <span class="phase">
+                <span>@Phase</span>
+                <span class="phase-track" role="progressbar" aria-label="Phase progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@((int)(PhaseProgress * 100))">
+                    <span class="phase-fill" style="@PhaseWidth"></span>
+                </span>
+            </span>
+        }
+    </div>
+
+    <div class="group" role="group" aria-label="Dead letters">
+        <span class="muted">DLQ <span class="num">@DlqDepth</span></span>
+        <button class="btn" disabled="@(DlqDepth == 0)" @onclick="() => OnReplayDlq.InvokeAsync()" title="Send the dead letters back to payments.received"><Icon Name="replay" /> Replay</button>
+        <button class="btn" disabled="@(DlqDepth == 0)" @onclick="() => OnPurgeDlq.InvokeAsync()" title="Drop the dead letters"><Icon Name="purge" /> Purge</button>
+    </div>
+
+    <div class="group end" role="group" aria-label="View">
+        <button class="btn" @onclick="() => OnReset.InvokeAsync()" title="Start a fresh simulation">Reset</button>
+        <button class="btn" @onclick="() => OnFit.InvokeAsync()" title="Frame the whole pipeline">Fit</button>
+        <button class="btn @(Quality == "low" ? "on" : null)" @onclick="ToggleQuality" title="Low quality drops bloom, shadows, environment light and glass">@(Quality == "low" ? "Low quality" : "High quality")</button>
+        <button class="btn @(HudVisible ? "on" : null)" aria-pressed="@(HudVisible ? "true" : "false")" @onclick="() => OnToggleHud.InvokeAsync()">HUD</button>
+    </div>
+</div>
+
+@code {
+    private static readonly double[] Speeds = [0.1, 0.25, 0.5, 1, 2, 3];
+
+    [Parameter] public double SimTimeMs { get; set; }
+    [Parameter] public bool Paused { get; set; }
+    [Parameter] public double Speed { get; set; } = 1;
+    [Parameter] public double FeedRate { get; set; }
+    [Parameter] public double MaxFeedRate { get; set; } = 15;
+    [Parameter] public bool SurgeActive { get; set; }
+    [Parameter] public double SurgeRemaining { get; set; }
+    [Parameter] public IReadOnlyList<ChaosSnapshot> Chaos { get; set; } = [];
+    [Parameter] public bool Autopilot { get; set; }
+    [Parameter] public string Phase { get; set; } = "";
+    [Parameter] public double PhaseProgress { get; set; }
+    [Parameter] public int DlqDepth { get; set; }
+    [Parameter] public string Quality { get; set; } = "high";
+    [Parameter] public bool HudVisible { get; set; } = true;
+
+    [Parameter] public EventCallback OnTogglePause { get; set; }
+    [Parameter] public EventCallback<double> OnSpeed { get; set; }
+    [Parameter] public EventCallback<double> OnFeedRate { get; set; }
+    [Parameter] public EventCallback OnSurge { get; set; }
+    [Parameter] public EventCallback<(string Preset, bool On)> OnChaos { get; set; }
+    [Parameter] public EventCallback<bool> OnAutopilot { get; set; }
+    [Parameter] public EventCallback OnReplayDlq { get; set; }
+    [Parameter] public EventCallback OnPurgeDlq { get; set; }
+    [Parameter] public EventCallback OnReset { get; set; }
+    [Parameter] public EventCallback OnFit { get; set; }
+    [Parameter] public EventCallback<string> OnQuality { get; set; }
+    [Parameter] public EventCallback OnToggleHud { get; set; }
+
+    private double _feed;
+    private bool _dragging;
+
+    protected override void OnParametersSet()
+    {
+        // the slider shows its own value while dragged; otherwise the simulation's
+        if (!_dragging) _feed = FeedRate;
+    }
+
+    private void OnFeedInput(ChangeEventArgs e)
+    {
+        _dragging = true;
+        if (double.TryParse(e.Value?.ToString(), System.Globalization.CultureInfo.InvariantCulture, out var v)) _feed = v;
+    }
+
+    private async Task OnFeedChange(ChangeEventArgs e)
+    {
+        _dragging = false;
+        if (double.TryParse(e.Value?.ToString(), System.Globalization.CultureInfo.InvariantCulture, out var v))
+        {
+            _feed = v;
+            await OnFeedRate.InvokeAsync(v);
+        }
+    }
+
+    private Task ToggleQuality() => OnQuality.InvokeAsync(Quality == "low" ? "high" : "low");
+
+    private string PhaseWidth => $"width:{(PhaseProgress * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}%";
+
+    private static string Label(double speed) => speed < 1 ? $"{speed.ToString(System.Globalization.CultureInfo.InvariantCulture)}×" : $"{speed:0}×";
+
+    private static string Clock(double ms)
+    {
+        var t = TimeSpan.FromMilliseconds(ms);
+        return t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"mm\:ss");
+    }
+}

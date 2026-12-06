@@ -89,8 +89,14 @@ export interface GroupModel {
   collapsed: boolean;
   layout?: LayoutOptionsModel;
   style?: Record<string, any>;
+  /** size of the box drawn while collapsed (or empty) */
   width?: number;
   height?: number;
+  /** center in the parent's coordinates: the manual engine places the group there */
+  x?: number;
+  y?: number;
+  /** keep `x`/`y` fixed with engines that honour pinning (force) */
+  pinned?: boolean;
   [key: string]: any;
 }
 

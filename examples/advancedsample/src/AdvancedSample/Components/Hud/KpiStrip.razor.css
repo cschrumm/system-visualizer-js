@@ -1,0 +1,5 @@
+.kpi-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+.tile { display: flex; flex-direction: column; gap: 1px; min-width: 132px; padding: 8px 12px; }
+.label { font-size: 11px; color: var(--text-secondary); }
+.value { font-size: 20px; font-weight: 600; line-height: 1.2; }
+.sub { font-size: 11px; color: var(--text-secondary); }

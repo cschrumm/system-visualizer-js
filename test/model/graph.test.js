@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SystemGraph } from 'systemviz';
+import { SystemGraph, itemChangeIds } from 'systemviz';
 import { demoModel } from '../helpers/fixtures.js';
 
 const graph = () => SystemGraph.fromJSON(demoModel());
@@ -121,5 +121,31 @@ describe('SystemGraph (public API)', () => {
       g.batch(() => g.addNode({ id: 'n' }));
     });
     expect(seen).toEqual([{ type: 'batch', structural: true }]);
+  });
+  it('says what a change patched, and which nodes a batch of item updates touched', () => {
+    const g = graph();
+    const seen = [];
+    g.on('change', (c) => seen.push(c));
+    g.updateNode('api', { label: 'x' });
+    g.updateNode('orders', { items: ['a'] });
+    g.batch(() => g.updateNode('orders', { items: ['a', 'b'] }));
+    g.batch(() => {
+      g.updateNode('orders', { items: ['a'] });
+      g.updateNode('dlq', { items: ['z'] });
+      g.updateNode('orders', { items: [] });
+    });
+    g.batch(() => {
+      g.updateNode('orders', { items: ['a'] });
+      g.updateNode('api', { label: 'y' });
+    });
+    expect(seen).toEqual([
+      { type: 'node.update', id: 'api', structural: false, keys: ['label'] },
+      { type: 'node.update', id: 'orders', structural: false, keys: ['items'] },
+      { type: 'node.update', id: 'orders', structural: false, keys: ['items'] },
+      { type: 'batch', structural: false, items: ['orders', 'dlq'] },
+      { type: 'batch', structural: false },
+    ]);
+    expect(seen.map(itemChangeIds)).toEqual([null, ['orders'], ['orders'], ['orders', 'dlq'], null]);
+    expect(itemChangeIds({ type: 'node.update', id: 'orders', structural: true, keys: ['items'] })).toBe(null);
   });
 });

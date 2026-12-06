@@ -64,7 +64,7 @@ api -> db material=matte`;
     expect(m.advanced.materials).toEqual([{ type: 'PhongMaterial', name: 'a', shininess: 5 }]);
   });
   it('reports unknown statements, types and names with line numbers', () => {
-    expect(() => parse('advanced {\n  fog density=1\n}')).toThrow(/Expected "lights", "materials", "shadow" or "flags".*line 2/);
+    expect(() => parse('advanced {\n  haze density=1\n}')).toThrow(/Expected "lights", "materials", "shadow", "tone-mapping", "environment", "fog", "ground", "bloom" or "flags".*line 2/);
     expect(() => parse('advanced {\n  lights {\n    LaserLight x\n  }\n}')).toThrow(DslError);
     expect(() => parse('advanced {\n  materials {\n    glass shininess=1\n  }\n}')).toThrow(/Unknown material type or name "glass".*line 3/);
     expect(() => parse('advanced {\n  lights { phong p }\n}')).toThrow(/Unknown light/);
@@ -191,5 +191,71 @@ describe('every three.js light and material type', () => {
       expect(m.side).toBe(THREE.DoubleSide);
     }
     for (const [i, type] of LIGHT_TYPES.entries()) expect(lightNamed(r, `l${i}`)).toBeInstanceOf(THREE[type]);
+  });
+});
+
+describe('effect sections: tone mapping, environment, fog, ground, bloom', () => {
+  const src = `
+advanced {
+  tone-mapping agx exposure=1.2
+  environment room intensity=0.5
+  fog color=#070b14 near=100 far=900
+  ground color=#0b0f17 roughness=0.8 grid=false
+  bloom strength=0.6 threshold=0.9
+}`;
+  it('parses each statement, turning the section on; bare names pick the operator and preset', () => {
+    const m = parse(src);
+    expect(m.advanced).toEqual({
+      toneMapping: { enabled: true, type: 'agx', exposure: 1.2 },
+      environment: { enabled: true, preset: 'room', intensity: 0.5 },
+      fog: { enabled: true, color: '#070b14', near: 100, far: 900 },
+      ground: { enabled: true, color: '#0b0f17', roughness: 0.8, grid: false },
+      bloom: { enabled: true, strength: 0.6, threshold: 0.9 },
+    });
+    expect(parse('advanced { toneMapping type=aces }').advanced.toneMapping).toEqual({ enabled: true, type: 'aces' });
+    expect(parse('advanced { bloom enabled=false }').advanced.bloom).toEqual({ enabled: false });
+  });
+  it('round-trips through stringify', () => {
+    const m = parse(src);
+    const text = stringify(m);
+    expect(text).toContain('  tone-mapping type=agx exposure=1.2\n');
+    expect(text).toContain('  ground color=#0b0f17 roughness=0.8 grid=false\n');
+    expect(parse(text).advanced).toEqual(m.advanced);
+    expect(validateModel(m)).toEqual({ valid: true, errors: [] });
+  });
+  it('resolves defaults: every effect off, sized and colored from the scene and theme when on', () => {
+    const d = resolveAdvanced();
+    expect(d.toneMapping).toEqual({ enabled: false, type: 'neutral', exposure: 1 });
+    expect(d.environment).toEqual({ enabled: false, preset: 'room', intensity: 1 });
+    expect(d.fog).toEqual({ enabled: false });
+    expect(d.ground).toMatchObject({ enabled: false, roughness: 0.9, grid: true });
+    expect(d.ground.color).toBeUndefined();
+    expect(d.bloom).toEqual({ enabled: false, strength: 0.8, radius: 0.4, threshold: 1, particleIntensity: 5 });
+    expect(resolveAdvanced({ bloom: { enabled: true, strength: 2 } }).bloom).toMatchObject({ enabled: true, strength: 2, radius: 0.4 });
+  });
+  it('validates every setting, with suggestions for misspelled ones', () => {
+    const r = validateModel({
+      nodes: [],
+      advanced: {
+        toneMapping: { type: 'filmic', exposure: -1 },
+        environment: { preset: 'studio' },
+        fog: { near: 500, far: 400, colour: 'red' },
+        ground: { roughness: 2, gridColor: 'nope', gird: true },
+        bloom: 'on',
+      },
+    });
+    expect(r.errors.map((e) => `${e.path}: ${e.message}`)).toEqual([
+      'advanced.toneMapping.type: type must be one of none, linear, reinhard, cineon, aces, agx, neutral',
+      'advanced.toneMapping.exposure: exposure must be at least 0',
+      'advanced.environment.preset: preset must be one of room',
+      'advanced.fog.colour: fog has no setting "colour" (did you mean "color"?)',
+      'advanced.fog.far: far must be greater than near',
+      'advanced.ground.roughness: roughness must be at most 1',
+      'advanced.ground.gridColor: gridColor must be a color (#rrggbb, rgb(), hsl(), a CSS color name or a number)',
+      'advanced.ground.gird: ground has no setting "gird" (did you mean "grid"?)',
+      'advanced.bloom: bloom must be an object',
+    ]);
+    const strict = validateModel({ nodes: [], advanced: { blom: {} } }, { strict: true });
+    expect(strict.errors.map((e) => e.message)).toEqual(['unknown property "blom" (did you mean "bloom"?)']);
   });
 });

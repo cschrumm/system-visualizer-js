@@ -1,0 +1,17 @@
+.log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.log li { display: grid; grid-template-columns: 3.4em 14px 1fr; gap: 6px; align-items: baseline; }
+.log .message { min-width: 0; overflow-wrap: anywhere; }
+.log li.error ::deep .icon { color: var(--critical); }
+.log li.warning ::deep .icon { color: var(--warning); }
+.log li.info ::deep .icon { color: var(--text-secondary); }
+
+table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed; }
+th { text-align: left; color: var(--text-secondary); font-weight: 600; padding: 3px 4px; border-bottom: 1px solid var(--grid); }
+td { padding: 3px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+th:nth-child(1) { width: 2.6em; }
+th:nth-child(3) { width: 7em; }
+th:nth-child(4) { width: 2.4em; }
+th:nth-child(5) { width: 5.6em; }
+.r { text-align: right; }
+tbody tr:nth-child(odd) { background: var(--surface-2); }
+.split { margin: 6px 0 0; font-size: 11px; }

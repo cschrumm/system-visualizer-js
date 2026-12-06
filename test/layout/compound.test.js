@@ -61,4 +61,51 @@ describe('compound layout', () => {
     const gw = scene.nodeById.get('gw');
     expect(e.points[0].x).toBeCloseTo(gw.x + gw.width / 2, 5);
   });
+
+  it('places pinned groups with the manual engine and grows them around their center', async () => {
+    const pool = (n) => ({ id: 'pool', label: 'Pool', x: 400, y: 200, children: Array.from({ length: n }, (_, i) => `w${i}`), layout: { engine: 'grid', columns: 1 } });
+    const model = (n) => ({
+      nodes: [{ id: 'feed', x: 60, y: 200 }, { id: 'far', x: 800, y: 600 }, ...Array.from({ length: n }, (_, i) => ({ id: `w${i}`, parent: 'pool' }))],
+      edges: [],
+      groups: [pool(n)],
+    });
+    const small = await layout(model(2), { engine: 'manual' });
+    const big = await layout(model(5), { engine: 'manual' });
+    for (const scene of [small, big]) {
+      const g = scene.groupById.get('pool');
+      const feed = scene.nodeById.get('feed');
+      // the scene is centered on its extent, so compare positions relative to a pinned node
+      expect(g.x - feed.x).toBeCloseTo(340, 6);
+      expect(g.y - g.height / 2 + (scene.options.headerHeight ?? 22) / 2).toBeLessThan(feed.y);
+      const workers = scene.nodes.filter((n) => n.id.startsWith('w'));
+      expect(workers.every((w) => inside(w, g))).toBe(true);
+      expect(new Set(workers.map((w) => w.x.toFixed(3))).size).toBe(1); // one column
+      expect(workers.map((w) => w.y)).toEqual([...workers.map((w) => w.y)].sort((a, b) => a - b));
+      assertNoOverlaps(workers);
+    }
+    // more children: taller, same center, and the pinned nodes do not move
+    const [gs, gb] = [small.groupById.get('pool'), big.groupById.get('pool')];
+    expect(gb.height).toBeGreaterThan(gs.height);
+    expect(gb.y - big.nodeById.get('far').y).toBeCloseTo(gs.y - small.nodeById.get('far').y, 6);
+  });
+  it('places a collapsed or empty pinned group as a box, and unpinned groups still fall below', async () => {
+    const scene = await layout({
+      nodes: [{ id: 'a', x: 100, y: 100 }, { id: 'b' }, { id: 'c' }],
+      edges: [],
+      groups: [{ id: 'box', kind: 'box', x: 300, y: 100, children: ['b'] }, { id: 'empty', x: 500, y: 100, children: [] }, { id: 'loose', children: ['c'] }],
+    }, { engine: 'manual' });
+    const a = scene.nodeById.get('a');
+    expect(scene.nodeById.get('box').x - a.x).toBeCloseTo(200, 6);
+    expect(scene.nodeById.get('empty').x - a.x).toBeCloseTo(400, 6);
+    const loose = scene.groupById.get('loose');
+    expect(loose.y - loose.height / 2).toBeGreaterThan(a.y + a.height / 2);
+  });
+  it('keeps a pinned group in place under the force engine', async () => {
+    const scene = await layout({
+      nodes: [{ id: 'a', x: 0, y: 0, pinned: true }, { id: 'b' }, { id: 'c', parent: 'g' }],
+      edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }],
+      groups: [{ id: 'g', x: 400, y: 0, pinned: true, children: ['c'] }],
+    }, { engine: 'force' });
+    expect(scene.groupById.get('g').x - scene.nodeById.get('a').x).toBeCloseTo(400, 6);
+  });
 });

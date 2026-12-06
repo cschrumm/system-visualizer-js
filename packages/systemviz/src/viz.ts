@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Emitter } from './util/emitter.js';
-import { SystemGraph } from './model/graph.js';
+import { SystemGraph, itemChangeIds } from './model/graph.js';
 import { createRegistry } from './registry.js';
 import { resolveTheme } from './theme.js';
 import { runLayout, installBuiltinLayouts, computeNodeSize, layerElevations } from './layout/index.js';
@@ -37,6 +37,12 @@ export interface RendererInstance {
   id: string;
   domElement?: any;
   setScene: (scene: PositionedScene, opts?: { animate?: boolean }) => void;
+  /**
+   * Optional fast path: only the items of `nodes` changed (their `items`, `meta`
+   * and `rise` in `scene`); positions, sizes, edges and labels did not. Called at
+   * most once per frame. Renderers without it get `setScene(scene, { animate: true })`.
+   */
+  updateItems?: (scene: PositionedScene, opts: { animate?: boolean; nodes: ReadonlySet<string> }) => void;
   frame: (state: TrafficState) => void;
   dispose: () => void;
   resize?: () => void;
@@ -135,6 +141,13 @@ export class SystemViz extends Emitter<VizEvents> {
   _lastTick = 0;
   _raf = 0;
   _disposed = false;
+  /** nodes whose items changed since the renderer last drew them */
+  _pendingItems = new Set<string>();
+  /** a change the renderer can only show with a full `setScene` */
+  _pendingScene = false;
+  _flushQueued = false;
+  /** item changes made while a layout runs, re-applied to its result ('all' when unknown) */
+  _layoutItems: Set<string> | 'all' | null = null;
   selected: string | null = null;
   hovered: string | null = null;
   _pluginDisposers: (() => void)[] = [];
@@ -183,7 +196,7 @@ export class SystemViz extends Emitter<VizEvents> {
       if (ev.structural) {
         if (this.autoLayout) this._scheduleLayout();
       } else {
-        this._refreshItems();
+        this._refreshItems(itemChangeIds(ev));
       }
     });
     if (options.plugins ?? true) {
@@ -296,19 +309,29 @@ export class SystemViz extends Emitter<VizEvents> {
     const ac = new AbortController();
     this._layoutAbort = ac;
     const revision = ++this._layoutRevision;
+    this._layoutItems = new Set();
     this.hooks.onBeforeLayout?.(this.graph, this.layoutOptions as LayoutOptions);
     const p = runLayout(this.graph, { registry: this.registry, theme: this.theme, options: this.layoutOptions, signal: ac.signal, revision })
       .then((scene) => {
         if (ac.signal.aborted || this._disposed) return this.scene ?? scene;
+        const late = this._layoutItems;
+        this._layoutItems = null;
         this.scene = scene;
         this.traffic.setScene(scene);
+        // the full redraw below covers every pending item change
+        this._pendingItems.clear();
+        this._pendingScene = false;
         this.renderer?.setScene(scene, { animate: this.transition.duration > 0 });
+        // items that changed while the layout ran are newer than its result
+        if (late === 'all') this._refreshItems(null);
+        else if (late?.size) this._refreshItems([...late]);
         this.hooks.onAfterLayout?.(scene);
         this.emit('layout', scene);
         return scene;
       })
       .catch((e) => {
         if (e?.name === 'AbortError') return this.scene as PositionedScene;
+        if (this._layoutAbort === ac) this._layoutItems = null;
         this.emit('error', e);
         throw e;
       });
@@ -316,10 +339,11 @@ export class SystemViz extends Emitter<VizEvents> {
     return p;
   }
 
-  /** Resolves when no layout is pending. */
+  /** Resolves when no layout is pending and the renderer shows every item change. */
   async ready(): Promise<PositionedScene | null> {
     if (this._dirty) await this.relayout();
     else if (this._layoutPromise) await this._layoutPromise;
+    this._flushItems();
     return this.scene;
   }
 
@@ -336,11 +360,21 @@ export class SystemViz extends Emitter<VizEvents> {
    * place. A queue or stack without `capacity`, or a tree, grows with its
    * items, so when one changes size it needs a real relayout instead; so does
    * an `orthogonal` node whose new height moves a layer up or down.
+   *
+   * The scene is updated at once; the renderer redraws at most once per frame
+   * (see {@link _flushItems}), so a burst of operations costs one redraw.
+   *
+   * @param ids  the nodes whose items changed, or null for any non-structural change
    */
-  _refreshItems(): void {
+  _refreshItems(ids: readonly string[] | null = null): void {
+    const late = this._layoutItems;
+    if (late === 'all' || (late && !ids)) this._layoutItems = 'all';
+    else if (late && ids) for (const id of ids) late.add(id);
     if (!this.scene) return;
+    const scene = this.scene;
+    const nodes = ids ? ids.map((id) => scene.nodeById.get(id)).filter((n): n is PositionedNode => n != null) : scene.nodes;
     let changed = false;
-    for (const n of this.scene.nodes) {
+    for (const n of nodes) {
       const model = this.graph.nodes.get(n.id);
       if (!model || n.isGroup) continue;
       const kind = this.registry.getKind(model.kind);
@@ -355,8 +389,33 @@ export class SystemViz extends Emitter<VizEvents> {
       if (n.orthogonal) n.rise = size.rise;
       n.data = model;
       changed = true;
+      if (ids) this._pendingItems.add(n.id);
     }
-    if (changed) this.renderer?.setScene(this.scene, { animate: true });
+    if (!changed) return;
+    if (!ids) this._pendingScene = true;
+    this._requestFlush();
+  }
+
+  /** Redraw pending item changes on the next tick, or on a microtask when no frame loop runs. */
+  _requestFlush(): void {
+    if (this._flushQueued) return;
+    this._flushQueued = true;
+    if (!this._raf) queueMicrotask(() => this._flushItems());
+  }
+
+  /** Show pending item changes: `updateItems` when the renderer has it, else one `setScene`. */
+  _flushItems(): void {
+    this._flushQueued = false;
+    if (!this._pendingScene && !this._pendingItems.size) return;
+    const scene = this.scene;
+    const r = this.renderer;
+    const nodes = new Set(this._pendingItems);
+    const full = this._pendingScene;
+    this._pendingItems.clear();
+    this._pendingScene = false;
+    if (!scene || !r || this._disposed) return;
+    if (full || !r.updateItems) r.setScene(scene, { animate: true });
+    else r.updateItems(scene, { animate: true, nodes });
   }
 
   /** Whether giving the upright items of `n` the height `rise` would move any layer. */
@@ -410,6 +469,8 @@ export class SystemViz extends Emitter<VizEvents> {
     const dt = this._lastTick ? now - this._lastTick : 16;
     this._lastTick = now;
     const state = this.traffic.tick(now, dt);
+    // operations fired by this tick (arrivals, departures) are drawn in this frame
+    if (this._flushQueued) this._flushItems();
     this.renderer?.frame(state);
     this.hooks.onFrame?.(state, this);
     this.emit('frame', state);
@@ -505,6 +566,8 @@ export class SystemViz extends Emitter<VizEvents> {
     this._disposed = true;
     if (this._raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this._raf);
     this._layoutAbort?.abort();
+    this._pendingItems.clear();
+    this._pendingScene = false;
     for (const d of [...this._disconnects]) d();
     for (const d of this._pluginDisposers) d();
     this.renderer?.dispose();

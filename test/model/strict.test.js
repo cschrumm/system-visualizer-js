@@ -64,6 +64,17 @@ describe('validateModel({ strict: true })', () => {
     expect(messages(strict({ nodes: [{ id: 'a', layer: 'svc' }] }))).toEqual(['nodes[0].layer: unknown layer "svc" (no layers are declared)']);
   });
 
+  it('accepts pinned group positions and box sizes, and checks their types', () => {
+    const m = { nodes: [{ id: 'a', parent: 'g' }], groups: [{ id: 'g', x: 10, y: 20, pinned: true, width: 120, height: 40, children: ['a'] }] };
+    expect(strict(m)).toEqual({ valid: true, errors: [] });
+    const bad = { nodes: [], groups: [{ id: 'g', x: '10', y: Number.NaN, pinned: 'yes', width: -1 }] };
+    expect(messages(validateModel(bad))).toEqual([
+      'groups[0].x: x must be a number',
+      'groups[0].y: y must be a number',
+      'groups[0].width: width must be a non-negative number',
+      'groups[0].pinned: pinned must be a boolean',
+    ]);
+  });
   it('always accepts description, data, meta and x-/_ extension keys', () => {
     expect(strict({ title: 'demo', nodes: [{ id: 'a', description: 'd', data: { any: 1 }, meta: {}, 'x-owner': 'team', _note: 1 }] }).valid).toBe(true);
   });
@@ -106,6 +117,14 @@ layout engine=layered dir=down nodeGap=40
 
   it('accepts a clean program', () => {
     expect(() => parse(ok, { strict: true })).not.toThrow();
+  });
+  it('parses pinned groups and round-trips them', async () => {
+    const { stringify } = await import('systemviz/dsl');
+    const text = 'layout engine=manual\ngroup pool "Pool" x=400 y=0 engine=grid columns=1 {\n  service w1\n  service w2\n}\n';
+    const model = parse(text, { strict: true });
+    expect(model.groups[0]).toMatchObject({ id: 'pool', x: 400, y: 0, layout: { engine: 'grid', columns: 1 } });
+    const again = parse(stringify(model), { strict: true });
+    expect(again.groups[0]).toMatchObject({ id: 'pool', x: 400, y: 0, layout: { engine: 'grid', columns: 1 } });
   });
 
   it('rejects undeclared edge endpoints instead of auto-declaring them', () => {

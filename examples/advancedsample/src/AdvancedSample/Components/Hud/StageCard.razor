@@ -1,0 +1,57 @@
+@using System.Globalization
+@using AdvancedSample.Simulation
+@* One worker pool: its queue against the scale-out threshold, its instances, its rates and latencies. *@
+<article class="stage panel" aria-labelledby="stage-@Stage.Id">
+    <header>
+        <h3 id="stage-@Stage.Id">@Stage.Label</h3>
+        @if (AtMax)
+        {
+            <span class="status critical"><Icon Name="critical" /> at max</span>
+        }
+        else if (Stage.Desired > Stage.Active)
+        {
+            <span class="status warning"><Icon Name="warning" /> scaling out</span>
+        }
+        else if (Stage.Dependency.Degraded)
+        {
+            <span class="status warning"><Icon Name="warning" /> degraded</span>
+        }
+    </header>
+    <p class="route muted">@Stage.Input → @Stage.App × @Stage.Active · @Stage.Dependency.Label</p>
+
+    <div class="meter-row">
+        <span class="muted">Queue</span>
+        <div class="meter" role="meter" aria-label="Queue depth" aria-valuemin="0" aria-valuemax="@Scale.ToString("0", CultureInfo.InvariantCulture)" aria-valuenow="@Stage.Backlog">
+            <span class="fill @MeterState" style="width:@Pct(Stage.Backlog)"></span>
+            <span class="threshold" style="left:@Pct(Stage.Threshold)" title="Scale-out threshold: @Stage.Threshold.ToString("0", CultureInfo.InvariantCulture)"></span>
+        </div>
+        <span class="num depth">@Stage.QueueDepth@(Stage.QueueInTransit > 0 ? $" +{Stage.QueueInTransit}" : "")</span>
+    </div>
+
+    <div class="instances">
+        @foreach (var instance in Stage.Instances)
+        {
+            <InstancePip @key="instance.Id" Id="@instance.Id" State="instance.State" />
+        }
+        <span class="muted num">@Stage.Active/@Stage.Max</span>
+    </div>
+
+    <dl class="figures">
+        <div><dt>In</dt><dd class="num">@Fmt.Rate(Stage.InPerSecond)/s</dd></div>
+        <div><dt>Out</dt><dd class="num">@Fmt.Rate(Stage.OutPerSecond)/s</dd></div>
+        <div><dt>Dead-lettered</dt><dd class="num">@Fmt.Percent(Stage.FailurePercent)</dd></div>
+        <div><dt>Retries/min</dt><dd class="num">@Stage.RetriesLastMinute</dd></div>
+        <div><dt>Work p95</dt><dd class="num">@Fmt.Ms(Stage.ProcessingP95Ms)</dd></div>
+        <div><dt>@(Stage.Dependency.Kind == "write" ? "SQL" : "API") p95</dt><dd class="num">@Fmt.Ms(Stage.Dependency.LatencyP95Ms)</dd></div>
+    </dl>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public StageSnapshot Stage { get; set; } = default!;
+
+    /// <summary>The meter's full scale: the backlog the pool can handle at its maximum, plus a quarter.</summary>
+    private double Scale => Math.Max(1, Stage.Active > 0 ? Stage.Threshold / Stage.Active * Stage.Max * 1.25 : Stage.Max * 5);
+    private bool AtMax => Stage.Active >= Stage.Max && Stage.Backlog > Stage.Threshold;
+    private string MeterState => AtMax ? "critical" : Stage.Backlog > Stage.Threshold ? "warning" : "";
+    private string Pct(double v) => (Math.Clamp(v / Scale, 0, 1) * 100).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+}

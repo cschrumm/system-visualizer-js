@@ -56,6 +56,8 @@ export interface EdgeModel {
   toPort?: string;
   bidirectional?: boolean;
   weight?: number;
+  /** how long the operation takes, in ms or a `[min, max]` range; an event's own `duration` wins */
+  latency?: number | [number, number];
   /** name of a material in `advanced.materials`; the edge is drawn as a tube */
   material?: string;
   style?: Record<string, any>;
@@ -87,8 +89,14 @@ export interface GroupModel {
   collapsed: boolean;
   layout?: LayoutOptionsModel;
   style?: Record<string, any>;
+  /** size of the box drawn while collapsed (or empty) */
   width?: number;
   height?: number;
+  /** center in the parent's coordinates: the manual engine places the group there */
+  x?: number;
+  y?: number;
+  /** keep `x`/`y` fixed with engines that honour pinning (force) */
+  pinned?: boolean;
   [key: string]: any;
 }
 

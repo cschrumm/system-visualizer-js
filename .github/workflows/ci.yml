@@ -53,3 +53,16 @@ jobs:
         run: git diff --exit-code -- packages
       - run: pip install -r examples/fastapi-site/requirements-dev.txt
       - run: pnpm run test:py
+
+  blazor-example:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/advancedsample
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: examples/advancedsample/global.json
+      - run: dotnet build AdvancedSample.slnx -c Release -warnaserror
+      - run: dotnet test --solution AdvancedSample.slnx -c Release --no-build

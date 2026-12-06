@@ -1,0 +1,122 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* Hosts one systemviz visualizer in a container element. The JS side lives in SystemVizView.razor.js.
+   Static mode shows Model; stream mode (Options.Playout set) plays messages given to PushAsync. *@
+<div @ref="_container" class="@Class"></div>
+
+@code {
+    /// <summary>Static mode: the systemviz model as JSON or DSL text. Leave null in stream mode.</summary>
+    [Parameter] public string? Model { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public SystemVizOptions Options { get; set; } = new();
+    [Parameter] public EventCallback OnLoaded { get; set; }
+    [Parameter] public EventCallback<string> OnError { get; set; }
+    /// <summary>Rendering and playout health, about once a second (see <see cref="SystemVizOptions.FrameStatsIntervalMs"/>).</summary>
+    [Parameter] public EventCallback<VizFrameStats> OnFrameStats { get; set; }
+    /// <summary>The browser tab was hidden (false) or shown again (true).</summary>
+    [Parameter] public EventCallback<bool> OnVisibilityChanged { get; set; }
+    /// <summary>Stream mode: the page fell too far behind the stream and needs a fresh reset message.</summary>
+    [Parameter] public EventCallback<string> OnResyncRequested { get; set; }
+
+    private ElementReference _container;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _viz;
+    private DotNetObjectReference<SystemVizView>? _self;
+    private string? _loadedModel;
+    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes once the visualizer is mounted and can take messages.</summary>
+    public Task Ready => _ready.Task;
+
+    protected override bool ShouldRender() => _viz is null;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (firstRender)
+            {
+                _module = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/SystemVizView.razor.js");
+                _self = DotNetObjectReference.Create(this);
+                _viz = await _module.InvokeAsync<IJSObjectReference>("mount", _container, _self, Options);
+                _ready.TrySetResult();
+            }
+            await LoadModelAsync();
+        }
+        catch (JSDisconnectedException) { _ready.TrySetCanceled(); }
+        catch (JSException e)
+        {
+            _ready.TrySetException(e);
+            await OnError.InvokeAsync(e.Message);
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_viz is null) return;
+        try
+        {
+            await LoadModelAsync();
+        }
+        catch (JSDisconnectedException) { /* circuit gone */ }
+    }
+
+    private async Task LoadModelAsync()
+    {
+        if (_viz is null || Model is null || Model == _loadedModel) return;
+        _loadedModel = Model;
+        try
+        {
+            await _viz.InvokeVoidAsync("load", Model);
+        }
+        catch (JSDisconnectedException) { /* circuit gone */ }
+    }
+
+    /// <summary>Stream mode: play one message, or a JSON array of them (<c>reset</c> / <c>batch</c>).</summary>
+    public Task PushAsync(string json) => CallAsync("push", json);
+
+    /// <summary>Live particle speed (static mode; in stream mode the stream sets it).</summary>
+    public Task SetSpeedAsync(double speed) => CallAsync("setSpeed", speed);
+
+    /// <summary>Freeze or resume particles (static mode; in stream mode the stream pauses).</summary>
+    public Task SetPausedAsync(bool paused) => CallAsync("setPaused", paused);
+
+    /// <summary><c>high</c>: the model's own look. <c>low</c>: no bloom, environment, shadows or glass.</summary>
+    public Task SetQualityAsync(string quality) => CallAsync("setQuality", quality);
+
+    public Task FitAsync() => CallAsync("fit");
+
+    /// <summary>Calls the JS handle; a call after the circuit has gone does nothing.</summary>
+    private async Task CallAsync(string method, params object?[] args)
+    {
+        if (_viz is null) return;
+        try
+        {
+            await _viz.InvokeVoidAsync(method, args);
+        }
+        catch (JSDisconnectedException) { /* circuit gone */ }
+    }
+
+    [JSInvokable] public Task NotifyLoaded() => OnLoaded.InvokeAsync();
+    [JSInvokable] public Task NotifyError(string message) => OnError.InvokeAsync(message);
+    [JSInvokable] public Task NotifyFrameStats(VizFrameStats stats) => OnFrameStats.InvokeAsync(stats);
+    [JSInvokable] public Task NotifyVisibility(bool visible) => OnVisibilityChanged.InvokeAsync(visible);
+    [JSInvokable] public Task NotifyResync(string reason) => OnResyncRequested.InvokeAsync(reason);
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_viz is not null)
+            {
+                await _viz.InvokeVoidAsync("dispose");
+                await _viz.DisposeAsync();
+            }
+            if (_module is not null) await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { /* circuit already gone */ }
+        _ready.TrySetCanceled();
+        _self?.Dispose();
+    }
+}

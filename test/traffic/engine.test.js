@@ -22,7 +22,7 @@ describe('traffic engine', () => {
     expect(Math.hypot(p.pos.x - end.x, p.pos.y - end.y)).toBeLessThan(30);
   });
   it('clamps travel time, applies style speed, color overrides and size scaling', async () => {
-    const { c, t } = await setup({ traffic: { minTravel: 200, maxTravel: 1000, defaultTravel: 500 } });
+    const { c, t } = await setup({ traffic: { timeScale: 'clamp', minTravel: 200, maxTravel: 1000, defaultTravel: 500 } });
     t.emit([
       { from: 'web', to: 'api', duration: 5 },
       { from: 'web', to: 'api', duration: 99999 },
@@ -72,7 +72,7 @@ describe('traffic engine', () => {
     t.emit({ from: 'web', to: 'api', duration: 300 });
     c.advance(16);
     off();
-    c.advance(400);
+    c.advance(1100);
     expect(seen).toEqual(['traversal', 'spawn', 'frame', 'arrive']);
     t.emit(Array.from({ length: 50 }, () => ({ from: 'web', to: 'api' })));
     c.advance(16);

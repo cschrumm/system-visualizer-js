@@ -1,0 +1,54 @@
+@* Small inline icons for the HUD. Status colors always come with one of these and a word (never color alone). *@
+<svg class="icon @Class" viewBox="0 0 16 16" width="@Size" height="@Size" aria-hidden="true" focusable="false">
+    @switch (Name)
+    {
+        case "warning":
+            <path d="M8 1.5 15 14H1z" fill="currentColor" />
+            <path d="M8 6v4M8 11.6v.1" stroke="#0b0b0b" stroke-width="1.6" stroke-linecap="round" />
+            break;
+        case "critical":
+            <path d="M5.2 1h5.6L15 5.2v5.6L10.8 15H5.2L1 10.8V5.2z" fill="currentColor" />
+            <path d="m5.6 5.6 4.8 4.8m0-4.8-4.8 4.8" stroke="#fff" stroke-width="1.6" stroke-linecap="round" />
+            break;
+        case "good":
+            <circle cx="8" cy="8" r="7" fill="currentColor" />
+            <path d="m4.8 8.2 2.1 2.1 4.3-4.6" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+            break;
+        case "scale-out":
+            <path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            break;
+        case "scale-in":
+            <path d="M2 8h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            break;
+        case "error":
+            <path d="M9.5 1 3 9h4.5L6.5 15 13 7H8.5z" fill="currentColor" />
+            break;
+        case "phase":
+            <path d="M3 15V1.5M3 2h9l-2 3 2 3H3" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round" />
+            break;
+        case "replay":
+            <path d="M3 8a5 5 0 1 0 1.5-3.6M3 2v3h3" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+            break;
+        case "purge":
+            <path d="M3 4h10M6 4V2.5h4V4m-5.5 0 .7 10h5.6l.7-10" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linejoin="round" />
+            break;
+        case "play":
+            <path d="M4 2.5v11l9-5.5z" fill="currentColor" />
+            break;
+        case "pause":
+            <path d="M4 2.5h3v11H4zm5 0h3v11H9z" fill="currentColor" />
+            break;
+        case "info":
+        default:
+            <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <path d="M8 7v4.5M8 4.6v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            break;
+    }
+</svg>
+
+@code {
+    /// <summary>warning, critical, good, scale-out, scale-in, error, phase, replay, purge, play, pause or info.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = "info";
+    [Parameter] public int Size { get; set; } = 12;
+    [Parameter] public string? Class { get; set; }
+}

@@ -26,7 +26,27 @@ export type StructuralEvent =
   | { type: 'model.replace'; model: any }
   | { type: 'primitive.op'; id: string; op: string; args?: any[] };
 
-export type ChangeEvent = { type: string; id?: string; structural: boolean };
+/**
+ * A `change` event. `keys` lists the properties a `node.update` / `edge.update`
+ * patched. `items` lists the nodes of a batch whose only change was their items
+ * (primitive operations), which renderers can redraw without a layout.
+ */
+export type ChangeEvent = { type: string; id?: string; structural: boolean; keys?: string[]; items?: string[] };
+
+/** Whether `ev` only replaced the `items` of one node (what every primitive operation does). */
+function isItemUpdate(ev: ChangeEvent): boolean {
+  return ev.type === 'node.update' && !ev.structural && ev.id != null && ev.keys?.length === 1 && ev.keys[0] === 'items';
+}
+
+/**
+ * The ids of the nodes whose items changed when `ev` is an item-only change
+ * (enqueue, push, tree insert, `node.update` of `items` alone), else `null`.
+ */
+export function itemChangeIds(ev: ChangeEvent): string[] | null {
+  if (ev.structural) return null;
+  if (ev.items) return ev.items;
+  return isItemUpdate(ev) ? [ev.id as string] : null;
+}
 
 /**
  * Mutable in-memory graph: layers, nodes, edges and nested groups.
@@ -255,7 +275,7 @@ export class SystemGraph extends Emitter<{ change: ChangeEvent }> {
     if ('parent' in patch && patch.parent !== n.parent) this.setParent(id, patch.parent ?? null, false);
     Object.assign(n, patch, { id });
     if ('layer' in patch) n.layer = this._resolveLayer(patch.layer, n.parent);
-    this._changed({ type: 'node.update', id, structural });
+    this._changed({ type: 'node.update', id, structural, keys: Object.keys(patch) });
     return n;
   }
 
@@ -292,7 +312,7 @@ export class SystemGraph extends Emitter<{ change: ChangeEvent }> {
     if (!e) throw new Error(`Unknown edge "${id}"`);
     const structural = ['from', 'to', 'fromPort', 'toPort'].some((k) => k in patch && patch[k] !== e[k]);
     Object.assign(e, patch, { id });
-    this._changed({ type: 'edge.update', id, structural });
+    this._changed({ type: 'edge.update', id, structural, keys: Object.keys(patch) });
     return e;
   }
 
@@ -439,7 +459,13 @@ export class SystemGraph extends Emitter<{ change: ChangeEvent }> {
         this._pending = [];
         const structural = pending.some((p) => p.structural);
         this.revision++;
-        this.emit('change', { type: pending.length === 1 ? pending[0].type : 'batch', structural });
+        if (pending.length === 1) {
+          this.emit('change', { ...pending[0], structural });
+        } else {
+          const ev: ChangeEvent = { type: 'batch', structural };
+          if (!structural && pending.every(isItemUpdate)) ev.items = [...new Set(pending.map((p) => p.id as string))];
+          this.emit('change', ev);
+        }
       }
     }
   }

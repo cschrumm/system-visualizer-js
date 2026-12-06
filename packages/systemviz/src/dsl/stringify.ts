@@ -63,9 +63,12 @@ export function stringify(model: any): string {
       for (const { type, name, ...attrs } of adv[key]) body.push(`    ${type ? `${type} ${name}` : name}${explicit(attrs)}`);
       body.push('  }');
     }
-    if (adv.shadow && typeof adv.shadow === 'object') {
-      const { enabled, ...attrs } = adv.shadow;
-      body.push(`  shadow${enabled === true ? '' : ' enabled=false'}${explicit(attrs)}`);
+    // settings statements: the bare keyword turns the section on
+    for (const [key, keyword] of [['shadow', 'shadow'], ['toneMapping', 'tone-mapping'], ['environment', 'environment'], ['fog', 'fog'], ['ground', 'ground'], ['bloom', 'bloom']]) {
+      const section = adv[key];
+      if (!section || typeof section !== 'object') continue;
+      const { enabled, ...attrs } = section;
+      body.push(`  ${keyword}${enabled === true ? '' : ' enabled=false'}${explicit(attrs)}`);
     }
     if (adv.flags && typeof adv.flags === 'object' && Object.keys(adv.flags).length) body.push(`  flags${explicit(adv.flags)}`);
     if (body.length) lines.push('advanced {', ...body, '}');

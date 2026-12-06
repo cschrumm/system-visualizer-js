@@ -27,7 +27,7 @@ describe('live SVG renderer', () => {
     viz.traffic.emit([{ from: 'web', to: 'api', duration: 300 }, { from: 'web', to: 'api', duration: 300 }]);
     c.advance(32);
     expect(el.querySelectorAll('.sv-particle:not([display="none"])').length).toBe(2);
-    c.advance(400);
+    c.advance(1100);
     expect(el.querySelectorAll('.sv-particle[display="none"]').length).toBe(2);
     const shape = el.querySelector('.sv-node[data-id="api"] .sv-shape');
     expect(shape.getAttribute('fill')).not.toBe(viz.scene.nodeById.get('api').style.color);

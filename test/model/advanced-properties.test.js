@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { validateModel, isColorValue, LIGHT_TYPES, MATERIAL_TYPES, LIGHT_PROPERTIES, MATERIAL_PROPERTIES, ENUM_VALUES, MATERIAL_DEFAULTS, LIGHT_DEFAULTS, resolveAdvanced } from 'systemviz';
+import { validateModel, isColorValue, LIGHT_TYPES, MATERIAL_TYPES, LIGHT_PROPERTIES, MATERIAL_PROPERTIES, ENUM_VALUES, MATERIAL_DEFAULTS, LIGHT_DEFAULTS, PROPERTY_MIN_REVISION, resolveAdvanced, TONE_MAPPING_VALUES } from 'systemviz';
 
 // systemviz settings that are not three.js properties
 const EXTRAS = new Set(['type', 'name', 'enabled', 'at', 'x', 'y', 'z', 'sh']);
@@ -18,7 +18,9 @@ describe('light and material property tables', () => {
     const m = new (threeClass(type))();
     for (const prop of Object.keys(MATERIAL_PROPERTIES[type])) {
       if (EXTRAS.has(prop)) continue;
-      expect(prop in m, `${type}.${prop}`).toBe(true);
+      // settings newer than the installed three.js must be missing from it, all others present
+      const since = PROPERTY_MIN_REVISION[`${type}.${prop}`];
+      expect(prop in m, `${type}.${prop} (three r${THREE.REVISION})`).toBe(!since || Number(THREE.REVISION) >= since);
     }
   });
   it.each([...LIGHT_TYPES])('%s lists only properties of the three.js class', (type) => {
@@ -106,3 +108,22 @@ describe('isColorValue', () => {
     for (const c of ['#ff', 'amber', 'rgb(1,2)', -1, 0x1000000, null, true]) expect(isColorValue(c), String(c)).toBe(false);
   });
 });
+
+describe('effect constants match the installed three.js', () => {
+  // CI runs these against the oldest supported three.js (r170) and the latest
+  it('tone mapping operators are the three.js constants', () => {
+    expect(TONE_MAPPING_VALUES).toEqual({
+      none: THREE.NoToneMapping,
+      linear: THREE.LinearToneMapping,
+      reinhard: THREE.ReinhardToneMapping,
+      cineon: THREE.CineonToneMapping,
+      aces: THREE.ACESFilmicToneMapping,
+      agx: THREE.AgXToneMapping,
+      neutral: THREE.NeutralToneMapping,
+    });
+  });
+  it('scenes have an environment intensity', () => {
+    expect('environmentIntensity' in new THREE.Scene()).toBe(true);
+  });
+});
+

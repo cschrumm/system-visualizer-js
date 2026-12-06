@@ -273,7 +273,7 @@ describe('camera stability', () => {
     c.advance(200);
     userMoves(r, 30); // orbit away from the focus distance
     const before = view(r);
-    viz.op('frames', 'push', 'x'); // live item updates rebuild the scene
+    viz.op('orders', 'enqueue', 'x'); // live item updates redraw the items
     c.advance(200);
     same(view(r), before);
     // when the node moves, the camera shifts with it and keeps its offset

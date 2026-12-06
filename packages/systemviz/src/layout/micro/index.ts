@@ -105,7 +105,8 @@ export const stackMicroLayout: MicroLayout = (node, ctx) => {
   });
   const rise = shown.length ? (shown.length * (ITEM_H + UP_GAP) - UP_GAP) * s : 0;
   const size = ctx.orthogonal ? plinth(node, width, height, out, width - PAD * 2, upDepth) : { width, height };
-  return { ...size, depth: node.depth ?? 24, items: out, rise, meta: { hidden, top: shown.length ? shown[shown.length - 1].id : null, scale: s } };
+  // `overflow` is the same count under the name queues use, so renderers draw one "+n" badge for both
+  return { ...size, depth: node.depth ?? 24, items: out, rise, meta: { hidden, overflow: hidden, top: shown.length ? shown[shown.length - 1].id : null, scale: s } };
 };
 
 /**
@@ -122,11 +123,20 @@ export const queueMicroLayout: MicroLayout = (node, ctx) => {
   const items = normalizeItems(node.items);
   const capacity = node.capacity ?? 0;
   const slots = Math.max(1, Math.min(MAX_VISIBLE, capacity > 0 ? capacity : items.length));
-  const slotW = 14;
-  const width = node.width ?? Math.max(96, PAD * 2 + slots * (slotW + 3));
+  let slotW = 14;
+  let step = slotW + 3;
+  const width = node.width ?? Math.max(96, PAD * 2 + slots * step);
   const height = node.height ?? HEADER + 36;
   const out: PositionedItem[] = [];
-  const left = -width / 2 + PAD + slotW / 2;
+  // a flat queue given a wider explicit width spreads its slots over it: one cell per slot of the
+  // capacity (or the 12 drawn at most), so slots keep their places as the queue fills
+  const cells = capacity > 0 ? slots : MAX_VISIBLE;
+  const spread = node.width != null && !ctx.orthogonal && (width - PAD * 2) / cells > step;
+  if (spread) {
+    step = (width - PAD * 2) / cells;
+    slotW = Math.min(step - 3, slotW * 3);
+  }
+  const left = -width / 2 + PAD + (spread ? step / 2 : slotW / 2);
   const y = HEADER / 2;
   const upH = 14;
   const s = uprightScale(node, ctx.options, slots * (upH + UP_GAP) - UP_GAP);
@@ -138,7 +148,7 @@ export const queueMicroLayout: MicroLayout = (node, ctx) => {
       id: it ? it.id : `__slot${i}`,
       label: it?.label,
       index: i,
-      x: left + i * (slotW + 3),
+      x: left + i * step,
       y,
       width: slotW,
       height: 22,

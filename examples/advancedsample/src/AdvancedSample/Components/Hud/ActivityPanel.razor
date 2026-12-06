@@ -1,0 +1,69 @@
+@using AdvancedSample.Simulation
+@* What happened (scaling, phases, exceptions) and what reached SQL Server. *@
+<section class="panel activity" aria-labelledby="activity-title">
+    <h2 id="activity-title">Activity</h2>
+    <ol class="log">
+        @foreach (var e in Log.Reverse().Take(12))
+        {
+            <li @key="(e.T, e.Message)" class="@e.Severity.ToString().ToLowerInvariant()">
+                <span class="num muted">@Fmt.Clock(e.T)</span>
+                <Icon Name="@IconFor(e)" Class="@e.Severity.ToString().ToLowerInvariant()" />
+                <span class="message">@e.Message@(e.Count > 1 ? $" ×{e.Count}" : "")</span>
+            </li>
+        }
+    </ol>
+</section>
+
+<section class="panel ledger" aria-labelledby="ledger-title">
+    <h2 id="ledger-title">dbo.Ledger <span class="hint">@Fmt.Count(Ledger.Rows) rows · @Fmt.Count((double)Ledger.TotalUsd) USD</span></h2>
+    <table>
+        <thead>
+            <tr><th scope="col">Id</th><th scope="col">Merchant</th><th scope="col" class="r">Amount</th><th scope="col" class="r">Risk</th><th scope="col">Decision</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var row in Ledger.Latest.Take(8))
+            {
+                <tr @key="row.Id" title="@row.TxnId · @row.Channel">
+                    <td class="num muted">@row.Id</td>
+                    <td class="merchant">@row.Merchant</td>
+                    <td class="num r">@Fmt.Money(row.Amount, row.Currency)</td>
+                    <td class="num r">@(row.RiskScore?.ToString() ?? "–")</td>
+                    <td>
+                        @switch (row.Decision)
+                        {
+                            case RiskDecision.Declined:
+                                <span class="status critical"><Icon Name="critical" /> declined</span>
+                                break;
+                            case RiskDecision.Review:
+                                <span class="status warning"><Icon Name="warning" /> review</span>
+                                break;
+                            default:
+                                <span class="muted">approved</span>
+                                break;
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p class="split muted"><span class="num">@Fmt.Count(Ledger.Approved)</span> approved · <span class="num">@Fmt.Count(Ledger.Review)</span> review · <span class="num">@Fmt.Count(Ledger.Declined)</span> declined</p>
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<EventLogEntry> Log { get; set; } = [];
+    [Parameter, EditorRequired] public LedgerSnapshot Ledger { get; set; } = default!;
+
+    private static string IconFor(EventLogEntry e) => e.Severity switch
+    {
+        EventSeverity.Error => "critical",
+        EventSeverity.Warning => "warning",
+        _ when Has(e, "scaled out") => "scale-out",
+        _ when Has(e, "scaling in") || Has(e, "drained") => "scale-in",
+        _ when Has(e, "replay") => "replay",
+        _ when Has(e, "purged") => "purge",
+        _ when Has(e, "autopilot") || Has(e, "surge") => "phase",
+        _ => "info",
+    };
+
+    private static bool Has(EventLogEntry e, string text) => e.Message.Contains(text, StringComparison.OrdinalIgnoreCase);
+}

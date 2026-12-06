@@ -84,7 +84,9 @@ focus). The width is remembered in the browser.
 | `GET /vendor/systemviz/*`, `/vendor/systemviz-otel/*` | the built library and the OTel adapter |
 
 Event payloads are what `viz.connect()` expects: traversals
-`{from, to, kind, status, duration, size, payload, traceId, ts}` and structural events
+`{from, to, kind, status, duration, size, payload, traceId, ts}`
+(`duration` is the operation's time in ms, which sets how fast its particle
+moves; see [USAGE.md section 8.7](../../docs/USAGE.md#87-time-and-latency)) and structural events
 `{type: "node.add" | "edge.add" | "node.remove" | "group.expand" | "group.collapse" | "primitive.op", ...}`.
 
 ## Tests

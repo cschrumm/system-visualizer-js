@@ -21,12 +21,15 @@ import {
   CurvePath,
   LineCurve3,
   DoubleSide,
+  Sprite,
 } from 'three';
 import { boundsInfo } from '../layout/scene.js';
 import { labelTextColor } from '../util/color.js';
+import { clamp, easeInOutCubic } from '../util/math.js';
 import { makeLabelSprite } from './labels.js';
 import { SHAPES } from './geometry.js';
 import * as adv from './advanced.js';
+import { buildGround } from './effects.js';
 import type { Material, Object3D } from 'three';
 import type { PositionedScene, PositionedNode, PositionedEdge, PositionedItem } from '../layout/scene.js';
 import type { ThreeRendererInstance as R } from './index.js';
@@ -79,13 +82,17 @@ export function buildScene(r: R, scene: PositionedScene) {
     }
   }
 
+  // the lit ground (advanced.ground) receives shadows itself
+  const ground = buildGround(r, scene);
+  const lowest = scene.layers.length ? Math.min(...scene.layers.map((l) => l.z)) : scene.bounds.minZ;
+
   // shadow catchers: layer planes use MeshBasicMaterial, which cannot show shadows
   const shadow = r.advanced.shadow;
   if (r.shadows && shadow.receivers !== 'none') {
     const b = boundsInfo(scene.bounds);
     const planes = shadow.receivers === 'ground' || !scene.layers.length
-      ? [{ id: null, x: b.cx, y: b.cy, z: scene.bounds.minZ, width: b.width * 1.5 + 200, height: b.height * 1.5 + 200 }]
-      : scene.layers;
+      ? (ground ? [] : [{ id: null, x: b.cx, y: b.cy, z: scene.bounds.minZ, width: b.width * 1.5 + 200, height: b.height * 1.5 + 200 }])
+      : scene.layers.filter((l) => !(ground && l.z === lowest));
     for (const l of planes) {
       const mesh = new Mesh(new PlaneGeometry(l.width, l.height), new ShadowMaterial({ opacity: shadow.opacity, depthWrite: false }));
       mesh.rotation.x = -Math.PI / 2;
@@ -148,65 +155,10 @@ export function buildScene(r: R, scene: PositionedScene) {
     r.disposables.push(mesh);
   }
 
-  // items (queue slots, stack frames, tree nodes)
+  // items (queue slots, stack frames, tree nodes) and overflow badges
   r.itemMeshes = [];
-  const items: { n: PositionedNode, it: PositionedItem }[] = [];
-  for (const n of scene.nodes) for (const it of n.items ?? []) items.push({ n, it });
-  if (items.length) {
-    const solid = items.filter((x) => !x.it.ghost);
-    const ghosts = items.filter((x) => x.it.ghost);
-    const sets: [typeof items, Material][] = [[solid, r.itemMaterial], [ghosts, r.ghostMaterial]];
-    for (const [list, material] of sets) {
-      if (!list.length) continue;
-      const mesh = new InstancedMesh(r.geometries.get('box')!, material, list.length);
-      mesh.frustumCulled = false;
-      mesh.userData = { type: 'items', entries: list };
-      const keys: string[] = [];
-      const targets: ItemTransform[] = [];
-      list.forEach(({ n, it }, i) => {
-        const t = itemTransform(r, n, it);
-        r._tmpMatrix.compose(t.p, r._tmpQuat.identity(), t.s);
-        mesh.setMatrixAt(i, r._tmpMatrix);
-        keys.push(itemKey(n.id, it.id));
-        targets.push(t);
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-      r.root.add(mesh);
-      r.disposables.push(mesh);
-      r.itemMeshes.push({ mesh, keys, targets, ghost: material === r.ghostMaterial });
-    }
-    // tree links: flat on the base's top face, or upright as branches rising from each parent
-    const linkPos: number[] = [];
-    for (const { n, it } of items) {
-      if (!it.parent) continue;
-      const parent = n.items?.find((x) => x.id === it.parent);
-      if (!parent) continue;
-      const pu = parent.upright;
-      const cu = it.upright;
-      if (isUpright(r, n) && pu && cu) {
-        // up from the parent's top face, across at mid height, up into the child's bottom face
-        const base = r._pos(n.x, n.y, n.z).y + n.depth + 0.5;
-        const a = r._pos(n.x + pu.x, n.y, n.z);
-        const b = r._pos(n.x + cu.x, n.y, n.z);
-        const y0 = base + pu.rise + pu.height;
-        const y1 = base + cu.rise;
-        const ym = (y0 + y1) / 2;
-        linkPos.push(a.x, y0, a.z, a.x, ym, a.z, a.x, ym, a.z, b.x, ym, b.z, b.x, ym, b.z, b.x, y1, b.z);
-        continue;
-      }
-      const a = r._pos(n.x + parent.x, n.y + parent.y, n.z);
-      const b = r._pos(n.x + it.x, n.y + it.y, n.z);
-      linkPos.push(a.x, a.y + n.depth + 1, a.z, b.x, b.y + n.depth + 1, b.z);
-    }
-    if (linkPos.length) {
-      const geo = new BufferGeometry();
-      geo.setAttribute('position', new Float32BufferAttribute(linkPos, 3));
-      const lines = new LineSegments(geo, new LineBasicMaterial({ color: new Color(theme.item.stroke) }));
-      lines.userData = { type: 'tree-links' };
-      r.root.add(lines);
-      r.disposables.push(lines);
-    }
-  }
+  r.itemObjects = [];
+  buildItems(r, scene);
 
   // pulse rings for long-running services
   r.pulseRings = new Map();
@@ -249,6 +201,129 @@ export function buildScene(r: R, scene: PositionedScene) {
     }
   }
   r._applyLayerVisibility();
+}
+
+/**
+ * Item boxes (queue slots, stack frames, tree nodes), tree links and "+n"
+ * overflow badges. `buildScene` calls it; `updateItems` calls it alone (after
+ * {@link clearItems}) when only items changed, leaving nodes, edges and labels as they are.
+ */
+export function buildItems(r: R, scene: PositionedScene) {
+  const theme = r.theme;
+  const items: { n: PositionedNode, it: PositionedItem }[] = [];
+  for (const n of scene.nodes) for (const it of n.items ?? []) items.push({ n, it });
+  if (items.length) {
+    const solid = items.filter((x) => !x.it.ghost);
+    const ghosts = items.filter((x) => x.it.ghost);
+    const sets: [typeof items, Material][] = [[solid, r.itemMaterial], [ghosts, r.ghostMaterial]];
+    for (const [list, material] of sets) {
+      if (!list.length) continue;
+      const mesh = new InstancedMesh(r.geometries.get('box')!, material, list.length);
+      mesh.frustumCulled = false;
+      mesh.userData = { type: 'items', entries: list };
+      const keys: string[] = [];
+      const targets: ItemTransform[] = [];
+      list.forEach(({ n, it }, i) => {
+        const t = itemTransform(r, n, it);
+        r._tmpMatrix.compose(t.p, r._tmpQuat.identity(), t.s);
+        mesh.setMatrixAt(i, r._tmpMatrix);
+        keys.push(itemKey(n.id, it.id));
+        targets.push(t);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      r.root.add(mesh);
+      r.disposables.push(mesh);
+      r.itemObjects.push(mesh);
+      r.itemMeshes.push({ mesh, keys, targets, ghost: material === r.ghostMaterial });
+    }
+    // tree links: flat on the base's top face, or upright as branches rising from each parent
+    const linkPos: number[] = [];
+    for (const { n, it } of items) {
+      if (!it.parent) continue;
+      const parent = n.items?.find((x) => x.id === it.parent);
+      if (!parent) continue;
+      const pu = parent.upright;
+      const cu = it.upright;
+      if (isUpright(r, n) && pu && cu) {
+        // up from the parent's top face, across at mid height, up into the child's bottom face
+        const base = r._pos(n.x, n.y, n.z).y + n.depth + 0.5;
+        const a = r._pos(n.x + pu.x, n.y, n.z);
+        const b = r._pos(n.x + cu.x, n.y, n.z);
+        const y0 = base + pu.rise + pu.height;
+        const y1 = base + cu.rise;
+        const ym = (y0 + y1) / 2;
+        linkPos.push(a.x, y0, a.z, a.x, ym, a.z, a.x, ym, a.z, b.x, ym, b.z, b.x, ym, b.z, b.x, y1, b.z);
+        continue;
+      }
+      const a = r._pos(n.x + parent.x, n.y + parent.y, n.z);
+      const b = r._pos(n.x + it.x, n.y + it.y, n.z);
+      linkPos.push(a.x, a.y + n.depth + 1, a.z, b.x, b.y + n.depth + 1, b.z);
+    }
+    if (linkPos.length) {
+      const geo = new BufferGeometry();
+      geo.setAttribute('position', new Float32BufferAttribute(linkPos, 3));
+      const lines = new LineSegments(geo, new LineBasicMaterial({ color: new Color(theme.item.stroke) }));
+      lines.userData = { type: 'tree-links' };
+      r.root.add(lines);
+      r.disposables.push(lines);
+      r.itemObjects.push(lines);
+    }
+  }
+  syncBadges(r, scene);
+}
+
+/**
+ * Remove the objects {@link buildItems} made, except item boxes that are still
+ * shrinking away (they finish on their own clock, see {@link tweenLeaving}).
+ */
+export function clearItems(r: R) {
+  const gone = new Set<Object3D>(r.itemObjects);
+  for (const obj of r.itemObjects) disposeObject(r, obj);
+  r.itemObjects = [];
+  r.itemMeshes = r.itemMeshes.filter((m) => m.leaving);
+  r.disposables = r.disposables.filter((o) => !gone.has(o));
+}
+
+/**
+ * "+n" badges for queues and stacks holding more items than they draw
+ * (`meta.overflow`): on top of an upright column, else at the front corner of
+ * the base. A badge is kept while its count is unchanged.
+ */
+export function syncBadges(r: R, scene: PositionedScene) {
+  const want = new Map<string, { n: PositionedNode, text: string }>();
+  if (r.options.labels !== 'none') {
+    for (const n of scene.nodes) {
+      const over = Number(n.meta?.overflow) || 0;
+      if (over > 0) want.set(n.id, { n, text: `+${over}` });
+    }
+  }
+  const stale = new Set<Object3D>();
+  for (const [id, sprite] of r.badges) {
+    if (want.get(id)?.text === sprite.userData.text) continue;
+    disposeObject(r, sprite);
+    stale.add(sprite);
+    r.badges.delete(id);
+  }
+  if (stale.size) r.disposables = r.disposables.filter((o) => !stale.has(o));
+  for (const [id, { n, text }] of want) {
+    let sprite = r.badges.get(id);
+    if (!sprite) {
+      const made = makeLabelSprite(text, { color: labelTextColor(n.style.color), background: n.style.color, scale: 0.32 });
+      if (!made) continue;
+      sprite = made;
+      r.badges.set(id, sprite);
+      r.disposables.push(sprite);
+    }
+    const upright = isUpright(r, n);
+    const x = upright ? n.x : n.x + n.width / 2 - 4;
+    const y = upright ? n.y : n.y + n.height / 2 - 4;
+    const lift = upright ? n.depth + (n.rise ?? 0) + 6 : n.depth + 2;
+    sprite.center.set(upright ? 0.5 : 1, 0);
+    sprite.position.copy(r._pos(x, y, n.z)).y += lift;
+    sprite.userData = { type: 'overflow', id, text, base: { x, y, z: n.z }, lift };
+    const parent = r.layerGroups.get(n.layer) ?? r.root;
+    if (sprite.parent !== parent) parent.add(sprite);
+  }
 }
 
 export function addLabel(r: R, id: string, text: string, x: number, y: number, z: number, lift: number, color: string, parent: Object3D, align: 'left' | 'center') {
@@ -437,7 +512,8 @@ export function addLeavingItems(r: R, prev: Map<string, ItemTransform & { ghost:
   mesh.instanceMatrix.needsUpdate = true;
   r.root.add(mesh);
   r.disposables.push(mesh);
-  r.itemMeshes.push({ mesh, keys, targets, ghost: false, leaving: true });
+  // shrinks away on its own clock (tweenLeaving), so later item updates don't cut it short
+  r.itemMeshes.push({ mesh, keys, targets, ghost: false, leaving: true, start: -1, duration: r.options.transition });
 }
 
 /**
@@ -448,13 +524,11 @@ export function tweenItems(r: R, from: Map<string, ItemTransform>, k: number) {
   const p = r._tmpPos;
   const s = r._tmpScale;
   for (const { mesh, keys, targets, leaving } of r.itemMeshes) {
+    if (leaving) continue;
     keys.forEach((key, i) => {
       const t = targets[i];
       const f = from.get(key);
-      if (leaving) {
-        p.copy(t.p);
-        s.copy(t.s).multiplyScalar(Math.max(1 - k, 1e-3));
-      } else if (f) {
+      if (f) {
         p.lerpVectors(f.p, t.p, k);
         s.lerpVectors(f.s, t.s, k);
       } else {
@@ -465,7 +539,36 @@ export function tweenItems(r: R, from: Map<string, ItemTransform>, k: number) {
       mesh.setMatrixAt(i, r._tmpMatrix);
     });
     instancesMoved(mesh);
-    if (leaving && k >= 1) mesh.visible = false;
+  }
+}
+
+/**
+ * Shrink the items that left (dequeued, popped, removed) over their own
+ * transition, then dispose their mesh.
+ * @param now  ms, the frame clock
+ */
+export function tweenLeaving(r: R, now: number) {
+  let finished: Set<Object3D> | null = null;
+  for (const m of r.itemMeshes) {
+    if (!m.leaving) continue;
+    if (m.start == null || m.start < 0) m.start = now;
+    const duration = m.duration ?? r.options.transition;
+    const k = duration > 0 ? easeInOutCubic(clamp((now - m.start) / duration, 0, 1)) : 1;
+    m.keys.forEach((_, i) => {
+      const t = m.targets[i];
+      r._tmpMatrix.compose(t.p, r._tmpQuat.identity(), r._tmpScale.copy(t.s).multiplyScalar(Math.max(1 - k, 1e-3)));
+      m.mesh.setMatrixAt(i, r._tmpMatrix);
+    });
+    instancesMoved(m.mesh);
+    if (k >= 1) {
+      disposeObject(r, m.mesh);
+      (finished ??= new Set()).add(m.mesh);
+    }
+  }
+  if (finished) {
+    const done = finished;
+    r.itemMeshes = r.itemMeshes.filter((m) => !done.has(m.mesh));
+    r.disposables = r.disposables.filter((o) => !done.has(o));
   }
 }
 
@@ -486,17 +589,30 @@ export function isShared(r: R, m: Material) {
   return m === r.nodeMaterial || m === r.itemMaterial || m === r.ghostMaterial || r.materials.get(m.name) === m;
 }
 
-export function clearRoot(r: R) {
-  for (const obj of r.disposables) {
-    obj.removeFromParent();
-    const o = obj as any;
-    if (o.geometry && !r.geometries.has(o.userData?.shape) && o.geometry !== r.arrowGeometry && o.geometry !== r.particleGeometry && !(o instanceof InstancedMesh && o.userData.type === 'nodes') && o.userData?.type !== 'items') o.geometry.dispose?.();
-    if (o.material && !isShared(r, o.material)) {
-      if (o.material.map) o.material.map.dispose?.();
-      o.material.dispose?.();
-    }
+/**
+ * Detach an object and free what it owns: its geometry and material unless the
+ * renderer shares them, the label texture, and the GPU instance buffers of an
+ * InstancedMesh (released only by `dispose()`).
+ */
+export function disposeObject(r: R, obj: Object3D) {
+  obj.removeFromParent();
+  const o = obj as any;
+  // sprites share one geometry module-wide; node, item and arrow geometries are the renderer's
+  const sharedGeometry = obj instanceof Sprite || r.geometries.has(o.userData?.shape) || o.geometry === r.arrowGeometry || o.geometry === r.particleGeometry || (obj instanceof InstancedMesh && (o.userData.type === 'nodes' || o.userData.type === 'items'));
+  if (o.geometry && !sharedGeometry) o.geometry.dispose?.();
+  if (o.material && !isShared(r, o.material)) {
+    if (o.material.map) o.material.map.dispose?.();
+    o.material.dispose?.();
   }
+  if (obj instanceof InstancedMesh) obj.dispose();
+}
+
+export function clearRoot(r: R) {
+  for (const obj of r.disposables) disposeObject(r, obj);
   r.disposables = [];
+  r.itemObjects = [];
+  r.itemMeshes = [];
+  r.badges = new Map();
   for (const g of r.layerGroups.values()) g.removeFromParent();
   r.layerGroups = new Map();
 }

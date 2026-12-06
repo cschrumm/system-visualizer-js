@@ -7,6 +7,7 @@
  * `parse(text, { strict: true })` or `viz.load(input, { strict: true })`.
  */
 import type { ValidationIssue } from './schema.js';
+import { EFFECT_SECTIONS } from './advanced.js';
 
 /** The parts of a registry the strict checks read (a full `Registry` fits). */
 export interface StrictRegistry {
@@ -40,8 +41,9 @@ export const STRICT_KEYS = {
   model: new Set(['$schema', 'version', 'layers', 'nodes', 'edges', 'groups', 'styles', 'layout', 'view', 'advanced', 'title', ...COMMON]),
   layer: new Set(['id', 'z', 'label', ...COMMON]),
   node: new Set(['id', 'kind', 'label', 'layer', 'parent', 'width', 'height', 'depth', 'x', 'y', 'pinned', 'capacity', 'items', 'longRunning', 'orthogonal', 'uprightHeight', 'uprightMinScale', 'material', 'ports', 'style', ...COMMON]),
-  edge: new Set(['id', 'from', 'to', 'kind', 'label', 'fromPort', 'toPort', 'bidirectional', 'weight', 'material', 'style', ...COMMON]),
-  group: new Set(['id', 'kind', 'label', 'layer', 'parent', 'children', 'collapsed', 'layout', 'style', ...COMMON]),
+  edge: new Set(['id', 'from', 'to', 'kind', 'label', 'fromPort', 'toPort', 'bidirectional', 'weight', 'latency', 'material', 'style', ...COMMON]),
+  group: new Set(['id', 'kind', 'label', 'layer', 'parent', 'children', 'collapsed', 'layout', 'style', 'x', 'y', 'pinned', 'width', 'height', ...COMMON]),
+  advanced: new Set(['lights', 'materials', 'shadow', 'flags', ...EFFECT_SECTIONS, ...COMMON]),
 };
 
 /** Extension keys: `x-...` and `_...` are never reported. */
@@ -134,6 +136,7 @@ export function strictIssues(model: any, options: { registry?: StrictRegistry; r
   list('layers').forEach((l, i) => {
     if (l && typeof l === 'object') keys(l, STRICT_KEYS.layer, `layers[${i}]`);
   });
+  if (model.advanced && typeof model.advanced === 'object' && !Array.isArray(model.advanced)) keys(model.advanced, STRICT_KEYS.advanced, 'advanced');
   const kindKeys = (kind: unknown): Set<string> => {
     if (typeof kind !== 'string') return STRICT_KEYS.node;
     const def = options.registry?.kinds.get(kind) as { schema?: Record<string, unknown> } | undefined;

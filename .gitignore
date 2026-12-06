@@ -12,3 +12,8 @@ __pycache__/
 .venv/
 .pytest_cache/
 .idea/
+
+# .NET (examples/advancedsample)
+bin/
+obj/
+*.user

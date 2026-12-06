@@ -1,0 +1,212 @@
+@page "/"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@implements IAsyncDisposable
+@using AdvancedSample.Runtime
+@using AdvancedSample.Simulation
+@inject PipelineSession Session
+@inject VizBundle Bundle
+@inject ILogger<Home> Log
+
+<PageTitle>Payments pipeline · systemviz</PageTitle>
+
+<div class="app @(_hudVisible ? null : "hud-hidden")">
+    <header class="bar">
+        <ControlBar SimTimeMs="@(_hud?.Pipeline.Now ?? 0)"
+                    Paused="@UserPaused"
+                    Speed="@(_hud?.Session.Speed ?? 1)"
+                    FeedRate="@(_hud?.Pipeline.Feed.BaseRate ?? 0)"
+                    MaxFeedRate="@(_hud?.Pipeline.Feed.MaxRate ?? 15)"
+                    SurgeActive="@(_hud?.Pipeline.Feed.SurgeRemainingSeconds > 0)"
+                    SurgeRemaining="@(_hud?.Pipeline.Feed.SurgeRemainingSeconds ?? 0)"
+                    Chaos="@(_hud?.Pipeline.Chaos ?? [])"
+                    Autopilot="@(_hud?.Pipeline.Autopilot.Enabled ?? false)"
+                    Phase="@(_hud?.Pipeline.Autopilot.Phase ?? "")"
+                    PhaseProgress="@(_hud?.Pipeline.Autopilot.Progress ?? 0)"
+                    DlqDepth="@(_hud?.Pipeline.Totals.DlqDepth ?? 0)"
+                    Quality="@_quality"
+                    HudVisible="@_hudVisible"
+                    OnTogglePause="TogglePause"
+                    OnSpeed="@(s => Session.Post(new SimCommand.SetSpeed(s)))"
+                    OnFeedRate="@(r => Session.Post(new SimCommand.SetFeedRate(r)))"
+                    OnSurge="@(() => Session.Post(new SimCommand.Surge()))"
+                    OnChaos="@(c => Session.Post(new SimCommand.SetChaos(c.Preset, c.On)))"
+                    OnAutopilot="@(on => Session.Post(new SimCommand.SetAutopilot(on)))"
+                    OnReplayDlq="@(() => Session.Post(new SimCommand.ReplayDlq()))"
+                    OnPurgeDlq="@(() => Session.Post(new SimCommand.PurgeDlq()))"
+                    OnReset="@(() => Session.Post(new SimCommand.Reset()))"
+                    OnFit="Fit"
+                    OnQuality="SetQuality"
+                    OnToggleHud="@(() => _hudVisible = !_hudVisible)" />
+    </header>
+
+    <main class="scene">
+        @if (!Bundle.Available)
+        {
+            <div class="banner">
+                <strong>Library bundle not found.</strong>
+                Expected <code>@Bundle.BundlePath</code>. Run
+                <code>corepack pnpm install &amp;&amp; corepack pnpm build</code> in the repository root and restart.
+            </div>
+        }
+        else
+        {
+            <SystemVizView @ref="_view" Class="viz-host" Options="VizOptions"
+                           OnError="OnVizError" OnFrameStats="@(s => _stats = s)"
+                           OnVisibilityChanged="OnVisibility" OnResyncRequested="@(_ => Session.Post(new SimCommand.Resync()))" />
+        }
+        @if (_hud is { } top)
+        {
+            <div class="kpis"><KpiStrip Totals="top.Pipeline.Totals" Stages="top.Pipeline.Stages" /></div>
+            <div class="ticker"><FeedTicker Payments="top.Pipeline.RecentPayments" /></div>
+        }
+        <div class="telemetry"><Telemetry Stats="_stats" Session="_hud?.Session" /></div>
+    </main>
+
+    @if (_hud is { } hud)
+    {
+        <aside class="side" aria-label="Throughput and activity">
+            <ThroughputChart Series="hud.Pipeline.Throughput" />
+            <ActivityPanel Log="hud.Pipeline.Log" Ledger="hud.Pipeline.Ledger" />
+        </aside>
+        <section class="stages" aria-label="Worker pools">
+            <p class="pip-legend muted">
+                Worker pools · instances:
+                <span><InstancePip Id="example" State="InstanceState.Busy" /> busy</span>
+                <span><InstancePip Id="example" State="InstanceState.Retrying" /> retrying</span>
+                <span><InstancePip Id="example" State="InstanceState.Idle" /> idle</span>
+                <span><InstancePip Id="example" State="InstanceState.Starting" /> starting</span>
+                <span><InstancePip Id="example" State="InstanceState.Draining" /> draining</span>
+                · the bar is the queue's backlog; the tick is where the pool adds an instance
+            </p>
+            @foreach (var stage in hud.Pipeline.Stages)
+            {
+                <StageCard @key="stage.Id" Stage="stage" />
+            }
+        </section>
+    }
+</div>
+
+@code {
+    /// <summary>The night look: navy background, amber messages, blue flow particles.</summary>
+    private static readonly SystemVizOptions VizOptions = new()
+    {
+        Camera = "perspective",
+        LayerPlanes = false,
+        ThemeOverrides = new
+        {
+            background = "#070b14",
+            layer = new { fill = "#0e1626", stroke = "#1b2536", opacity = 0.25 },
+            item = new { fill = "#f5b544", stroke = "#fde68a" },
+            particle = new { color = "#338ced", size = 4.5 },
+        },
+        Traffic = new { mode = "event", maxParticles = 4000, timeScale = new { mode = "linear", factor = 1 }, logSize = 2000 },
+        Playout = new PlayoutOptions(),
+        // queues show load as items; the APIs and SQL Server keep their accent colors; workers heat up
+        HeatExemptKinds = ["queue", "external", "database"],
+    };
+
+    private SystemVizView? _view;
+    private HudState? _hud;
+    private VizFrameStats? _stats;
+    private bool _hudVisible = true;
+    private string _quality = "high";
+    private readonly CancellationTokenSource _stop = new();
+    private Task? _pump;
+    private Task? _hudLoop;
+
+    private bool UserPaused => _hud?.Session.Paused.HasFlag(PauseReasons.User) ?? false;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender) return;
+        Session.Start();
+        _pump = PumpAsync(_stop.Token);
+        _hudLoop = HudLoopAsync(_stop.Token);
+    }
+
+    /// <summary>
+    /// Stream messages to the page: everything waiting goes in one push, and each push is awaited,
+    /// so a slow link gets fewer, larger pushes instead of a growing backlog.
+    /// </summary>
+    private async Task PumpAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (_view is null) return;
+            await _view.Ready.WaitAsync(ct);
+            var reader = Session.Stream;
+            var messages = new List<string>();
+            while (await reader.WaitToReadAsync(ct))
+            {
+                messages.Clear();
+                var size = 0;
+                while (size < 256 * 1024 && reader.TryRead(out var message))
+                {
+                    messages.Add(message);
+                    size += message.Length;
+                }
+                var json = messages.Count == 1 ? messages[0] : $"[{string.Join(',', messages)}]";
+                await InvokeAsync(() => _view.PushAsync(json));
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (JSDisconnectedException) { }
+        catch (Exception e)
+        {
+            Log.LogWarning(e, "Streaming to the page stopped");
+        }
+    }
+
+    /// <summary>Re-render the HUD when the session publishes a new snapshot (at most four times a second).</summary>
+    private async Task HudLoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
+        long seen = -1;
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                var hud = Session.Hud;
+                if (hud is null || hud.Version == seen) continue;
+                seen = hud.Version;
+                await InvokeAsync(() =>
+                {
+                    _hud = hud;
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private void TogglePause() =>
+        Session.Post(UserPaused ? new SimCommand.Resume(PauseReasons.User) : new SimCommand.Pause(PauseReasons.User));
+
+    private void OnVisibility(bool visible) =>
+        Session.Post(visible ? new SimCommand.Resume(PauseReasons.Hidden) : new SimCommand.Pause(PauseReasons.Hidden));
+
+    private void OnVizError(string message) => Log.LogWarning("systemviz: {Message}", message);
+
+    private async Task Fit()
+    {
+        if (_view is not null) await _view.FitAsync();
+    }
+
+    private async Task SetQuality(string quality)
+    {
+        _quality = quality;
+        if (_view is not null) await _view.SetQualityAsync(quality);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync();
+        foreach (var task in new[] { _pump, _hudLoop })
+        {
+            if (task is null) continue;
+            try { await task; }
+            catch (OperationCanceledException) { }
+        }
+        _stop.Dispose();
+    }
+}

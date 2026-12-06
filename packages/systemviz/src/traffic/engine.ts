@@ -5,6 +5,7 @@ import type { SystemGraph, StructuralEvent } from '../model/graph.js';
 import type { Registry, EdgeKindDefinition } from '../registry.js';
 import type { Theme } from '../theme.js';
 import type { PositionedScene } from '../layout/scene.js';
+import { createTimeScale, isLatency, sampleLatency, type TimeScale, type TimeScaleOption } from './timescale.js';
 
 /**
  * A traversal: one message, call or operation travelling along an edge.
@@ -21,7 +22,7 @@ export interface Traversal {
   status?: 'ok' | 'error' | (string & {});
   /** epoch milliseconds (defaults to now) */
   ts?: number;
-  /** milliseconds, drives particle speed */
+  /** milliseconds the operation really took; drives particle speed and wins over the edge's `latency` */
   duration?: number;
   /** bytes, drives particle size */
   size?: number;
@@ -39,8 +40,10 @@ export interface Particle {
   edge: string;
   /** 0..1 along the edge */
   t: number;
-  /** ms for the whole edge */
+  /** screen time: ms for the whole edge */
   travel: number;
+  /** sim time: ms the operation really takes (event duration or edge latency), when known */
+  duration?: number;
   elapsed: number;
   color: string;
   size: number;
@@ -80,13 +83,15 @@ export interface EdgeStats {
 export interface TrafficOptions {
   mode?: 'auto' | 'event' | 'rate';
   maxParticles?: number;
-  /** ms */
+  /** shortest screen time, ms */
   minTravel?: number;
-  /** ms */
+  /** longest screen time, ms */
   maxTravel?: number;
-  /** ms */
+  /** screen time when neither the event nor the edge says how long the operation takes, ms */
   defaultTravel?: number;
-  /** per second */
+  /** how real durations map to screen time (default `'log'`) */
+  timeScale?: TimeScaleOption;
+  /** heat decay per second of play time */
   heatDecay?: number;
   /** events/second above which auto mode switches to rate mode */
   autoThreshold?: number;
@@ -118,7 +123,13 @@ export interface TrafficState {
   edgeStats: Map<string, EdgeStats>;
   mode: 'event' | 'rate';
   eventsPerSecond: number;
-  timeline: { mode: 'live' | 'replay'; playing: boolean; speed: number; time: number; start: number; end: number };
+  /**
+   * `elapsed` is the play time in ms: the sum of `dt × speed` while playing. It
+   * stops while paused and runs slower or faster with the speed, in live and
+   * replay mode alike, so it is the clock to schedule against when particles
+   * must stay in step with something else.
+   */
+  timeline: { mode: 'live' | 'replay'; playing: boolean; speed: number; time: number; start: number; end: number; elapsed: number };
 }
 
 /**
@@ -132,6 +143,8 @@ export class TrafficEngine {
   registry: Registry;
   theme: Theme;
   options: Required<TrafficOptions>;
+  /** sim time (ms) to screen time (ms) */
+  timeScale: TimeScale;
   particles: Particle[] = [];
   nodeStats = new Map<string, NodeStats>();
   edgeStats = new Map<string, EdgeStats>();
@@ -143,6 +156,8 @@ export class TrafficEngine {
   eventsPerSecond = 0;
   _inHeat = 0;
   now = 0;
+  /** play time in ms: the sum of `dt × speed` while playing (see `timeline.elapsed`) */
+  elapsed = 0;
   _random: () => number;
   _timeline: { mode: 'live' | 'replay'; playing: boolean; speed: number; time: number; cursor: number } = { mode: 'live', playing: true, speed: 1, time: 0, cursor: 0 };
   hooks: { onTraversal?: (ev: Traversal) => boolean | void } = {};
@@ -157,6 +172,7 @@ export class TrafficEngine {
       minTravel: options.minTravel ?? 350,
       maxTravel: options.maxTravel ?? 1500,
       defaultTravel: options.defaultTravel ?? 700,
+      timeScale: options.timeScale ?? 'log',
       heatDecay: options.heatDecay ?? 1,
       autoThreshold: options.autoThreshold ?? 150,
       autoHysteresis: options.autoHysteresis ?? 0.6,
@@ -166,6 +182,7 @@ export class TrafficEngine {
       seed: options.seed ?? 7,
     };
     this.mode = this.options.mode === 'rate' ? 'rate' : 'event';
+    this.timeScale = createTimeScale(this.options.timeScale, this.options);
     this._random = createRandom(this.options.seed);
   }
 
@@ -244,13 +261,15 @@ export class TrafficEngine {
       time: tl.mode === 'live' ? this.now : tl.time,
       start: this.log.length ? this.log[0].ts ?? 0 : 0,
       end: this.log.length ? this.log[this.log.length - 1].ts ?? 0 : 0,
+      elapsed: this.elapsed,
     };
   }
 
   /** Replay the buffered log from a timestamp. */
   replay(opts: { from?: number; speed?: number } = {}): this {
     const from = opts.from ?? (this.log[0]?.ts ?? 0);
-    this._timeline = { mode: 'replay', playing: true, speed: opts.speed ?? 1, time: from, cursor: this._cursorFor(from) };
+    const speed = checkSpeed(opts.speed ?? 1, 'replay');
+    this._timeline = { mode: 'replay', playing: true, speed, time: from, cursor: this._cursorFor(from) };
     this.particles = [];
     this._queue = this._queue.filter((e) => 'type' in e);
     return this;
@@ -266,24 +285,36 @@ export class TrafficEngine {
     return this;
   }
 
+  /** Resume the play clock (live or replay). */
   play(): this {
     this._timeline.playing = true;
     return this;
   }
 
+  /**
+   * Freeze the play clock, live or replay: particles stop where they are, heat
+   * stops decaying and rate mode stops spawning. Events still arrive; their
+   * particles wait at the start of the edge until `play()`.
+   */
   pause(): this {
     this._timeline.playing = false;
     return this;
   }
 
+  /**
+   * Speed of the play clock, live or replay: `2` doubles, `0.25` slows to a
+   * quarter, `0` freezes like `pause()`. Particles, heat decay and rate-mode
+   * spawning all follow it.
+   */
   setSpeed(speed: number): this {
-    this._timeline.speed = speed;
+    this._timeline.speed = checkSpeed(speed, 'setSpeed');
     return this;
   }
 
-  /** Return to live mode. */
-  live(): this {
-    this._timeline = { mode: 'live', playing: true, speed: 1, time: this.now, cursor: this.log.length };
+  /** Return to live mode. Particles are cleared; the speed is reset to `speed` (default 1). */
+  live(opts: { speed?: number } = {}): this {
+    const speed = checkSpeed(opts.speed ?? 1, 'live');
+    this._timeline = { mode: 'live', playing: true, speed, time: this.now, cursor: this.log.length };
     this.particles = [];
     return this;
   }
@@ -314,10 +345,13 @@ export class TrafficEngine {
     this.now = now;
     dt = clamp(dt, 0, 250);
     const tl = this._timeline;
+    // the play clock: live and replay both advance by dt × speed while playing
+    const simDt = tl.playing ? dt * tl.speed : 0;
+    this.elapsed += simDt;
 
     // replay: feed log events whose timestamp passed
-    if (tl.mode === 'replay' && tl.playing) {
-      tl.time += dt * tl.speed;
+    if (tl.mode === 'replay' && simDt > 0) {
+      tl.time += simDt;
       while (tl.cursor < this.log.length && (this.log[tl.cursor].ts ?? 0) <= tl.time) {
         this._queue.push(this.log[tl.cursor]);
         tl.cursor++;
@@ -346,10 +380,9 @@ export class TrafficEngine {
     }
 
     // advance particles
-    const speed = tl.mode === 'replay' ? tl.speed : 1;
     const alive: Particle[] = [];
     for (const p of this.particles) {
-      p.elapsed += dt * speed;
+      p.elapsed += simDt;
       p.t = p.elapsed / p.travel;
       if (p.t >= 1) {
         p.t = 1;
@@ -366,7 +399,7 @@ export class TrafficEngine {
       for (const [edgeId, s] of this.edgeStats) {
         const rate = s.configuredRate ?? s.rate;
         if (!(rate > 0) || !this._polylines.has(edgeId)) continue;
-        s.accumulator += (rate * dt * speed) / 1000;
+        s.accumulator += (rate * simDt) / 1000;
         while (s.accumulator >= 1 && this.particles.length < this.options.maxParticles) {
           s.accumulator -= 1;
           const errRatio = s.configuredErrorRatio ?? s.errorRatio;
@@ -377,8 +410,8 @@ export class TrafficEngine {
       }
     }
 
-    // decay
-    const decay = Math.exp((-this.options.heatDecay * dt) / 1000);
+    // decay (per second of play time)
+    const decay = Math.exp((-this.options.heatDecay * simDt) / 1000);
     for (const s of this.nodeStats.values()) decayStats(s, decay, this.options.heatDecay);
     for (const s of this.edgeStats.values()) decayStats(s, decay, this.options.heatDecay);
 
@@ -497,13 +530,14 @@ export class TrafficEngine {
     const sceneEdge = this.scene?.edgeById.get(edgeId);
     const style = sceneEdge?.style;
     const isError = isErrorEvent(ev);
-    const duration = (ev as Traversal).duration;
-    const travel = (duration != null ? clamp(duration, this.options.minTravel, this.options.maxTravel) : this.options.defaultTravel) / (style?.speed ?? 1);
+    const duration = this._simTime(ev as Traversal, style?.latency);
+    const travel = (duration != null ? this.timeScale(duration) : this.options.defaultTravel) / (style?.speed ?? 1);
     const baseColor = (ev as Traversal).color ?? (isError ? this.theme.heat.error : style?.particleColor ?? this.theme.particle.color);
     const p: Particle = {
       edge: edgeId,
       t: 0,
       travel,
+      duration,
       elapsed: 0,
       color: baseColor,
       size: (style?.particleSize ?? this.theme.particle.size) * this.options.sizeScale((ev as Traversal).size),
@@ -519,6 +553,13 @@ export class TrafficEngine {
     if (fromId) this._nodeStats(fromId).inflight++;
     this._events.emit('spawn', p);
     return p;
+  }
+
+  /** Sim time for one particle: the event's own duration, else the edge's latency. */
+  _simTime(ev: { duration?: number }, latency: unknown): number | undefined {
+    const own = ev.duration;
+    if (typeof own === 'number' && Number.isFinite(own) && own >= 0) return own;
+    return isLatency(latency) ? sampleLatency(latency, this._random) : undefined;
   }
 
   _place(p: Particle): void {
@@ -561,6 +602,12 @@ export class TrafficEngine {
       s.errors++;
     }
   }
+}
+
+/** A finite speed of at least 0, else a RangeError naming the caller. */
+function checkSpeed(speed: unknown, caller: string): number {
+  if (typeof speed !== 'number' || !Number.isFinite(speed) || speed < 0) throw new RangeError(`${caller}: speed must be a finite number >= 0, got ${String(speed)}`);
+  return speed;
 }
 
 /** A structural event (`{ type, ... }`) rather than a traversal. */

@@ -275,12 +275,13 @@ describe('camera pivot', () => {
     expect(screenUp(r.ortho).z).toBeCloseTo(-1, 3);
     // an up/down drag tilts the camera down from overhead...
     const height = r.ortho.position.y - r.controls.target.y;
-    r.controls.rotateUp(-Math.PI / 4);
+    // older OrbitControls (three r170) only have the underscored rotate methods
+    (r.controls.rotateUp ?? r.controls._rotateUp).call(r.controls, -Math.PI / 4);
     c.advance(1000);
     const tilted = r.ortho.position.y - r.controls.target.y;
     expect(tilted).toBeLessThan(height * 0.8);
     // ...and a left/right drag swings it around the vertical, keeping its height
-    r.controls.rotateLeft(Math.PI / 2);
+    (r.controls.rotateLeft ?? r.controls._rotateLeft).call(r.controls, Math.PI / 2);
     c.advance(1000);
     expect(Math.abs(r.ortho.position.y - r.controls.target.y - tilted)).toBeLessThan(tilted * 0.01);
     expect(Math.abs(r.ortho.position.x - r.controls.target.x)).toBeGreaterThan(height * 0.5);

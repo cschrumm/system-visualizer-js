@@ -249,6 +249,7 @@ export function resize(r: R) {
   r.width = w;
   r.height = h;
   r.renderer?.setSize?.(w, h, r._pinCanvasStyle);
+  r.bloom?.composer.setSize(w, h);
   r.persp.aspect = w / h;
   r.persp.updateProjectionMatrix();
   if (!r._userMoved) {

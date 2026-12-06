@@ -74,3 +74,29 @@ export function loadExampleScene() {
   const path = fileURLToPath(new URL('../../examples/fastapi-site/app/scene.json', import.meta.url));
   return JSON.parse(readFileSync(path, 'utf8'));
 }
+
+/** The Blazor example's payments pipeline scene (with its `x-pipeline` wiring block). */
+export function loadAdvancedScene() {
+  const path = fileURLToPath(new URL('../../examples/advancedsample/src/AdvancedSample/Data/pipeline.json', import.meta.url));
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+/**
+ * Structural events that add one worker instance to a stage of the advanced
+ * example, built from its `x-pipeline` block the way the simulation does.
+ */
+export function instanceEvents(scene, stageId, ordinal, color = '#94a3b8') {
+  const wiring = scene['x-pipeline'];
+  const stage = wiring.stages.find((s) => s.id === stageId);
+  const it = wiring.instance;
+  const id = `${stage.prefix}-${ordinal}`;
+  const events = [
+    { type: 'node.add', node: { id, kind: it.kind, label: id, layer: 'ground', parent: stage.pool, width: it.width, height: it.height, depth: it.depth, ports: it.ports, style: { color } } },
+    { type: 'edge.add', edge: { id: `${stage.input}->${id}`, from: stage.input, to: id, kind: 'consume', fromPort: wiring.queuePorts.out, toPort: 'in' } },
+    { type: 'edge.add', edge: { id: `${id}->${stage.dependency}`, from: id, to: stage.dependency, kind: stage.dependencyKind, ...(stage.dependencyPort ? { toPort: stage.dependencyPort } : {}) } },
+    { type: 'edge.add', edge: { id: `${id}->${wiring.dlq.node}`, from: id, to: wiring.dlq.node, kind: 'enqueue', fromPort: 'dlq', toPort: stage.dlqPort } },
+    { type: 'edge.add', edge: { id: `${id}->${id}`, from: id, to: id, kind: 'retry' } },
+  ];
+  if (stage.output) events.splice(3, 0, { type: 'edge.add', edge: { id: `${id}->${stage.output}`, from: id, to: stage.output, kind: 'publish', fromPort: 'out', toPort: wiring.queuePorts.in } });
+  return events;
+}

@@ -1,0 +1,36 @@
+@using AdvancedSample.Runtime
+@* Rendering and playout health in one quiet line: frame rate, particles, how far the page trails the server, and repairs. *@
+<div class="telemetry-chip panel glass" title="@Title">
+    @if (Stats is null)
+    {
+        <span class="muted">connecting…</span>
+    }
+    else
+    {
+        <span><span class="num">@Stats.Fps.ToString("0")</span> fps</span>
+        <span><span class="num">@Stats.Particles</span> particles</span>
+        <span>lag <span class="num">@Stats.Lag.ToString("0")</span> ms</span>
+        @if (Stats.Holding)
+        {
+            <span class="muted">buffering</span>
+        }
+        @if (Stats.GuardHeals + Stats.Corrections + Stats.Unroutable > 0)
+        {
+            <span class="status warning"><Icon Name="warning" /> @(Stats.GuardHeals + Stats.Corrections) fixes · @Stats.Unroutable unroutable</span>
+        }
+    }
+    @if (Session?.Error is { } error)
+    {
+        <span class="status critical"><Icon Name="critical" /> @error</span>
+    }
+</div>
+
+@code {
+    [Parameter] public VizFrameStats? Stats { get; set; }
+    [Parameter] public SessionStatus? Session { get; set; }
+
+    private string Title => Stats is null
+        ? "Waiting for the first frames"
+        : $"{Stats.EventsPerSecond} events/s · playout rate {Stats.Rate:0.00} · {Stats.Pending} queued · {Stats.Late} late · " +
+          $"{Stats.GuardHeals} guard heals · {Stats.Corrections} depth corrections · max queue drift {Stats.MaxDiff}";
+}

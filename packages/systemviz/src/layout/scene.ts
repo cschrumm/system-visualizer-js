@@ -115,6 +115,8 @@ export interface ResolvedEdgeStyle {
   particleColor: string;
   particleSize: number;
   speed: number;
+  /** how long the operation takes, in ms or a `[min, max]` range */
+  latency?: number | [number, number];
   opacity?: number;
 }
 

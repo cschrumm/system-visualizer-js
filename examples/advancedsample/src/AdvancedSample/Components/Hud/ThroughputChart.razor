@@ -1,0 +1,132 @@
+@using System.Globalization
+@using System.Net
+@using AdvancedSample.Simulation
+@* Payments per second over the last minute of sim time: received vs posted to the ledger (one axis),
+   with dead-lettered payments per second as a strip below. Hover a second for its values; the table
+   view lists the last ten seconds. *@
+<section class="chart panel" aria-labelledby="throughput-title">
+    <header>
+        <h2 id="throughput-title">Throughput <span class="hint">payments/s · last 60 s</span></h2>
+        <button class="btn small" aria-pressed="@(_table ? "true" : "false")" @onclick="() => _table = !_table">@(_table ? "Chart" : "Table")</button>
+    </header>
+    <ul class="legend" aria-label="Series">
+        <li><span class="key" style="background:var(--series-1)"></span>Received</li>
+        <li><span class="key" style="background:var(--series-2)"></span>Posted to ledger</li>
+    </ul>
+
+    @if (_table)
+    {
+        <table class="num">
+            <thead><tr><th scope="col">Second</th><th scope="col">Received</th><th scope="col">Posted</th><th scope="col">Dead-lettered</th></tr></thead>
+            <tbody>
+                @for (var i = Count - 1; i >= Math.Max(0, Count - 10); i--)
+                {
+                    <tr><td>@Ago(i)</td><td>@F(Received[i])</td><td>@F(Posted[i])</td><td>@F(DeadLettered[i])</td></tr>
+                }
+            </tbody>
+        </table>
+    }
+    else
+    {
+        <svg class="throughput-svg" viewBox="0 0 @W @H" width="100%" role="img" aria-label="@Summary">
+            @* recessive grid: hairlines at the ticks, the baseline one step stronger *@
+            @foreach (var tick in Ticks)
+            {
+                var y = Y(tick);
+                <line x1="@N(Left)" x2="@N(Right)" y1="@N(y)" y2="@N(y)" class="@(tick == 0 ? "baseline" : "grid")" />
+                @Label(Left - 6, y + 3.5, F(tick), "tick", "end")
+            }
+            @Label(Left, PlotBottom + 13, "−60 s", "tick")
+            @Label(Right, PlotBottom + 13, "now", "tick", "end")
+
+            <polyline points="@Points(Received)" class="line s1" />
+            <polyline points="@Points(Posted)" class="line s2" />
+            @if (Count > 0)
+            {
+                var yr = Y(Received[Count - 1]);
+                var yp = Y(Posted[Count - 1]);
+                <circle cx="@N(X(Count - 1))" cy="@N(yr)" r="4" class="dot s1" />
+                <circle cx="@N(X(Count - 1))" cy="@N(yp)" r="4" class="dot s2" />
+                @* end labels only when they do not collide; the legend and the hover carry the rest *@
+                @if (Math.Abs(yr - yp) >= 12)
+                {
+                    @Label(Right + 8, yr + 3.5, F(Received[Count - 1]), "end")
+                    @Label(Right + 8, yp + 3.5, F(Posted[Count - 1]), "end")
+                }
+            }
+
+            @* dead letters per second, in the status color with its icon and label *@
+            @Label(Left, StripTop - 4, "Dead-lettered/s", "tick")
+            @for (var i = 0; i < Count; i++)
+            {
+                if (DeadLettered[i] <= 0) continue;
+                var h = Math.Max(2, DeadLettered[i] / StripMax * StripHeight);
+                <rect x="@N(X(i) - ColumnWidth / 2 + 0.5)" y="@N(StripTop + StripHeight - h)" width="@N(Math.Max(1, ColumnWidth - 1))" height="@N(h)" rx="1" class="dlq" />
+            }
+
+            @* hover: one hit column per second, wider than the marks, with a hairline crosshair
+               (keyboard and screen-reader users get the same values from the table view) *@
+            @for (var i = 0; i < Count; i++)
+            {
+                <g class="hit">
+                    <title>@Ago(i): received @F(Received[i])/s, posted @F(Posted[i])/s, dead-lettered @F(DeadLettered[i])/s</title>
+                    <rect x="@N(X(i) - ColumnWidth / 2)" y="@N(PlotTop)" width="@N(ColumnWidth)" height="@N(StripTop + StripHeight - PlotTop)" />
+                    <line x1="@N(X(i))" x2="@N(X(i))" y1="@N(PlotTop)" y2="@N(PlotBottom)" />
+                </g>
+            }
+        </svg>
+        <p class="strip-note muted"><span class="status critical"><Icon Name="critical" /> dead letters</span> per second, below the plot</p>
+    }
+</section>
+
+@code {
+    /// <summary>The last minute, per second, oldest first.</summary>
+    [Parameter, EditorRequired] public ThroughputSeries Series { get; set; } = new([], [], []);
+
+    private IReadOnlyList<int> Received => Series.Received;
+    private IReadOnlyList<int> Posted => Series.Written;
+    private IReadOnlyList<int> DeadLettered => Series.DeadLettered;
+
+    private const double W = 312, H = 172, Left = 30, Right = 280, PlotTop = 8, PlotBottom = 112, StripTop = 148, StripHeight = 20;
+    private bool _table;
+
+    private int Count => Math.Min(Received.Count, Math.Min(Posted.Count, DeadLettered.Count));
+    private double ColumnWidth => Count > 1 ? (Right - Left) / (Count - 1) : Right - Left;
+    private double Max => NiceMax(Math.Max(1, Count == 0 ? 1 : Math.Max(Received.Take(Count).Max(), Posted.Take(Count).Max())));
+    private double StripMax => Math.Max(1, Count == 0 ? 1 : DeadLettered.Take(Count).Max());
+    private IEnumerable<double> Ticks => [0, Max / 2, Max];
+
+    private double X(int i) => Count > 1 ? Left + i * (Right - Left) / (Count - 1) : Right;
+    private double Y(double v) => PlotBottom - v / Max * (PlotBottom - PlotTop);
+
+    private string Points(IReadOnlyList<int> values)
+    {
+        var parts = new string[Count];
+        for (var i = 0; i < Count; i++) parts[i] = $"{N(X(i))},{N(Y(values[i]))}";
+        return string.Join(' ', parts);
+    }
+
+    private string Ago(int i) => i == Count - 1 ? "now" : $"−{Count - 1 - i} s";
+
+    private string Summary => Count == 0
+        ? "No throughput yet"
+        : $"Over the last minute, received {F(Received.Take(Count).Average())} and posted {F(Posted.Take(Count).Average())} payments per second on average; in the last second {F(Received[Count - 1])} and {F(Posted[Count - 1])}.";
+
+    /// <summary>1, 2, 2.5 or 5 × 10^k at or above <paramref name="v"/>: clean tick values.</summary>
+    private static double NiceMax(double v)
+    {
+        var p = Math.Pow(10, Math.Floor(Math.Log10(v)));
+        foreach (var m in new[] { 1, 2, 2.5, 5, 10 }) if (m * p >= v) return m * p;
+        return 10 * p;
+    }
+
+    private static string N(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// An SVG &lt;text&gt; label. Razor reads a &lt;text&gt; tag in code as its own text marker, so labels are
+    /// written as markup; they are unscoped, so their styles live in app.css (.throughput-svg).
+    /// </summary>
+    private static MarkupString Label(double x, double y, string text, string cls, string anchor = "start") =>
+        new($"<text x=\"{N(x)}\" y=\"{N(y)}\" class=\"{cls}\" text-anchor=\"{anchor}\">{WebUtility.HtmlEncode(text)}</text>");
+    private static string F(double v) => v.ToString(v >= 10 ? "0" : "0.0", CultureInfo.InvariantCulture);
+}

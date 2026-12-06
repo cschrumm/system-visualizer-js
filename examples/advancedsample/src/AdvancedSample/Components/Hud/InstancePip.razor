@@ -1,0 +1,38 @@
+@using AdvancedSample.Simulation
+@* One worker instance: the state is in the shape and the fill, not only the color. *@
+<svg class="pip" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label="@Id: @Word">
+    <title>@Id: @Word</title>
+    @switch (State)
+    {
+        case InstanceState.Starting:
+            <circle cx="6" cy="6" r="4.5" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-dasharray="2 1.6" />
+            break;
+        case InstanceState.Idle:
+            <circle cx="6" cy="6" r="4.5" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" />
+            break;
+        case InstanceState.Busy:
+            <circle cx="6" cy="6" r="5" fill="var(--accent)" />
+            break;
+        case InstanceState.Retrying:
+            <circle cx="6" cy="6" r="5" fill="var(--warning)" />
+            break;
+        default:
+            <circle cx="6" cy="6" r="4.5" fill="none" stroke="var(--text-secondary)" stroke-width="1.5" />
+            <path d="M6 1.5a4.5 4.5 0 0 0 0 9z" fill="var(--text-secondary)" />
+            break;
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter] public InstanceState State { get; set; }
+
+    private string Word => State switch
+    {
+        InstanceState.Starting => "starting",
+        InstanceState.Idle => "idle",
+        InstanceState.Busy => "busy",
+        InstanceState.Retrying => "retrying",
+        _ => "draining",
+    };
+}

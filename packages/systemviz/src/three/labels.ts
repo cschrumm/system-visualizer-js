@@ -30,7 +30,8 @@ export function makeLabelSprite(text: string, opts: { color: string, background?
   ctx.fillText(text, pad, h / 2);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
-  const material = new SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+  // toneMapped: false keeps the text and badge colors exact when the renderer tone maps
+  const material = new SpriteMaterial({ map: texture, transparent: true, depthTest: false, toneMapped: false });
   const sprite = new Sprite(material);
   const scale = opts.scale ?? 0.5;
   sprite.scale.set(w * scale, h * scale, 1);

@@ -43,6 +43,8 @@ export interface EdgeKindDefinition {
   particleSize?: number;
   /** relative particle speed multiplier */
   speed?: number;
+  /** how long this kind of operation takes, in ms or a `[min, max]` range; edges and styles override it */
+  latency?: number | [number, number];
   /** when a primitive op bound to this kind fires */
   opAt?: 'spawn' | 'arrive';
   /** primitive op to trigger ('enqueue', 'dequeue', 'push', 'pop', ...) */

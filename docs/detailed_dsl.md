@@ -19,6 +19,11 @@ Contents
    5. [Shadows](#45-shadows)
    6. [What is not supported](#46-what-is-not-supported)
    7. [Flags](#47-flags)
+   8. [Tone mapping](#48-tone-mapping)
+   9. [Environment](#49-environment)
+   10. [Fog](#410-fog)
+   11. [Ground](#411-ground)
+   12. [Bloom](#412-bloom)
 5. [Orthogonal queues, stacks and trees](#5-orthogonal-queues-stacks-and-trees)
 6. [Pick navigation](#6-pick-navigation)
 7. [Validation](#7-validation)
@@ -72,11 +77,11 @@ text is `.sv`.
 | layer | `layer <id> [z=<n>] ["label"] [attrs]` | `layers[]` |
 | node | `<kind> <id> ["label"] [attrs] [flags] [@layer]`; `node <id>` uses the default kind | `nodes[]` |
 | edge | `<a> -> <b> [-> <c> ...] [: <kind>] ["label"] [attrs]`, also `<-` and `<->` | `edges[]` |
-| group / box | `group\|box <id> ["label"] [layout attrs] [collapsed] [@layer] { ... }` | `groups[]` |
+| group / box | `group\|box <id> ["label"] [layout attrs] [x=.. y=..] [collapsed] [@layer] { ... }`; `x`/`y` pin the group's center for the `manual` engine | `groups[]` |
 | style | `style <selector> key=value ...` | `styles{}` |
 | layout | `layout engine=.. dir=.. routing=.. strategy=.. nodeGap=.. rankGap=.. edgeGap=.. padding=.. layerGap=.. scale=..` | `layout{}` |
 | view | `view [picking]` (older spelling of `flags picking`) | `view{}` |
-| advanced | `advanced { lights { ... } materials { ... } shadow [attrs] flags [attrs] }` | `advanced{}` |
+| advanced | `advanced { lights { ... } materials { ... } shadow [attrs] tone-mapping [attrs] environment [attrs] fog [attrs] ground [attrs] bloom [attrs] flags [attrs] }` | `advanced{}` |
 
 Built-in node kinds are `service`, `database`, `cache`, `client`, `external`,
 `gateway`, `function`, `storage`, `queue`, `topic` (`bus`), `stack`, `tree` and
@@ -87,6 +92,10 @@ Kinds and DSL keywords can be extended through the registry (see
 
 Style selectors, from least to most specific: `<kind>` / `node.<kind>`,
 `<edge kind>` / `edge.<kind>`, `group` / `group.box`, and `#<id>`. The style
+property `latency` (edges) says how long an operation takes, in ms or as a
+`[min, max]` range, and sets how fast particles cross: `api -> db : read
+latency=12`, `api -> s3 : write latency=[80, 400]` or `style edge.read
+latency=5` (see [USAGE.md section 8.7](USAGE.md#87-time-and-latency)). The style
 properties that the advanced features use are `material` (nodes and edges),
 `width` (edges, which is also the tube radius of an edge with a material) and
 `orthogonal` (queues, stacks and trees).
@@ -118,6 +127,11 @@ advanced {
     <name> [key=value | flag ...]                # change a material declared earlier
   }
   shadow [key=value | flag ...]                  # turn shadows on and set the shadow settings
+  tone-mapping [operator] [key=value ...]        # effects (sections 4.8 to 4.12): writing one turns it on
+  environment [preset] [key=value ...]
+  fog [key=value ...]
+  ground [key=value | flag ...]
+  bloom [key=value ...]
   flags [name | name=true | name=false ...]      # viewer switches (section 4.7)
 }
 ```
@@ -330,6 +344,102 @@ advanced {
 An unknown flag name, or a value that is not a boolean, is a validation error.
 `resolveAdvanced(model.advanced).flags` returns the flags with the defaults
 filled in.
+
+### 4.8 Tone mapping
+
+`tone-mapping` (JSON `toneMapping`) sets how the renderer maps lit colors,
+which can be brighter than white under strong lights, to the screen. A bare
+operator name sets `type`: `tone-mapping agx exposure=1.1`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `enabled` | false | on or off |
+| `type` | `neutral` | `none`, `linear`, `reinhard`, `cineon`, `aces` (ACES filmic), `agx` or `neutral` |
+| `exposure` | 1 | brightness before the mapping |
+
+Label sprites and particles keep their exact colors (they are not tone
+mapped), except under bloom, whose output pass maps the whole frame.
+
+### 4.9 Environment
+
+`environment` lights the scene from a prefiltered environment map, which gives
+Standard and Physical materials their reflections (Lambert and Phong from
+three.js r183). A bare preset name sets `preset`: `environment room
+intensity=0.5`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `enabled` | false | on or off |
+| `preset` | `room` | `room`: three.js' RoomEnvironment, loaded from `three/addons` on first use |
+| `intensity` | 1 | strength of the environment light (`scene.environmentIntensity`) |
+
+WebGL only: with another renderer it is skipped with a warning.
+
+### 4.10 Fog
+
+`fog` fades the far side of the scene into the background, in the perspective
+view only (the top view sees everything from the same distance).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `enabled` | false | on or off |
+| `color` | theme background | fog color; match the background for a horizon fade |
+| `near`, `far` | follow the camera | linear fog: clear up to `near`, full at `far`. By default both follow the camera: clear up to the point it looks at, full 1.25 scene radii behind it, so the far side fades the same at any zoom |
+| `density` | | exponential fog instead of linear (`FogExp2`) |
+
+### 4.11 Ground
+
+`ground` lays a lit plane under the lowest layer, sized to the scene plus a
+margin. It receives shadows itself, so with shadows on it replaces the
+invisible catcher there (`receivers=ground`, or the lowest layer's catcher with
+`receivers=layers`).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `enabled` | false | on or off |
+| `color` | theme layer fill | ground color |
+| `roughness`, `metalness` | 0.9, 0 | MeshStandardMaterial settings (0–1) |
+| `opacity` | 1 | below 1 the ground turns transparent |
+| `offset` | 2 | distance below the lowest layer |
+| `margin` | 1.5 × the scene's extent, at least 400 | how far the ground reaches past the scene; far enough by default for fog to hide its edges |
+| `grid` | true | draw grid lines on the ground |
+| `gridColor` | theme layer stroke | grid line color |
+| `gridOpacity` | 0.5 | grid line opacity (0–1) |
+| `gridCell` | a round size near 1/24 of the scene's extent | grid cell size |
+
+### 4.12 Bloom
+
+`bloom` makes pixels brighter than `threshold` glow (UnrealBloomPass). The
+renderer then draws through an EffectComposer: render pass, bloom pass, output
+pass (which applies the tone mapping), on a multisampled half-float target.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `enabled` | false | on or off |
+| `strength` | 0.8 | glow strength |
+| `radius` | 0.4 | glow spread (0–1) |
+| `threshold` | 1 | linear brightness above which pixels glow; at 1 only brighter-than-white pixels do, so lit surfaces stay crisp |
+| `particleIntensity` | 5 | particles are drawn this many times brighter than their color, so they glow |
+
+Emissive materials glow once `emissiveIntensity` lifts them over the threshold.
+WebGL only: with another renderer it is skipped with a warning. The add-ons
+load on first use.
+
+```sv
+# Night look: tone mapping, image-based light, fog, a lit ground and glowing traffic
+service api "Payments API"
+database db "Ledger" material=chrome
+api -> db : write
+advanced {
+  materials { PhysicalMaterial chrome metalness=0.95 roughness=0.15 }
+  shadow type=pcf receivers=ground
+  tone-mapping agx exposure=1.05
+  environment room intensity=0.5
+  fog color=#070b14
+  ground color=#0b0f17 grid-color=#1b2536
+  bloom strength=0.8 radius=0.45
+}
+```
 
 ---
 
@@ -774,11 +884,11 @@ style       = "style" SELECTOR { attr | flag } ;
 layout      = "layout" { attr } ;
 view        = "view" { attr | flag } ;
 
-advanced    = "advanced" "{" { lights | materials | shadow } "}" ;
+advanced    = "advanced" "{" { lights | materials | settings } "}" ;
 lights      = "lights" "{" { entry } "}" ;
 materials   = "materials" "{" { entry } "}" ;
 entry       = [ TYPE ] NAME { attr | flag } ;      (* TYPE: short, three.js class or lower-case form *)
-shadow      = "shadow" { attr | flag } ;
+settings    = ( "shadow" | "tone-mapping" | "environment" | "fog" | "ground" | "bloom" | "flags" ) { attr | flag } ;
 
 attr        = KEY "=" value ;                      (* kebab-case KEY becomes camelCase *)
 flag        = KEY ;                                (* same as KEY=true *)

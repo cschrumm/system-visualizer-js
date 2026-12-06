@@ -150,7 +150,11 @@ JSON is the canonical format; the DSL compiles to it.
   fills defaults. `validate(input)` from `systemviz/dsl` checks DSL text, JSON
   text or an object in one call and reports `line:column` or a model path.
 - `advanced` accepts every three.js light and mesh material class with its
-  scalar properties (colors, numbers, booleans, enums such as `side=double`).
+  scalar properties (colors, numbers, booleans, enums such as `side=double`),
+  and effects: tone mapping, image-based environment light, fog, a lit ground
+  with a grid, and bloom.
+- With the `manual` engine, nodes and groups take pinned `x`/`y` centers; a
+  group keeps its center as children come and go (a worker pool that scales).
 - `orthogonal: true` on a queue, stack or tree stands its items upright on a
   fixed base box in the 3D perspective view. Stacks pop from the top, queues
   dequeue from the bottom, and trees grow upward. Tall columns shrink their items
@@ -214,8 +218,11 @@ viz.traffic.setRate('api->orders', 25, { errorRatio: 0.05 }); // rate mode
 viz.traffic.replay({ from: Date.now() - 60000, speed: 4 });   // replay; .pause() .play() .seek() .live()
 ```
 
-- Color by kind or status, particle size by payload size, speed by latency
-  (clamped so slow calls do not crawl), node color as decaying heat for request
+- Color by kind or status, particle size by payload size, and speed by how
+  long the operation takes: a traversal's `duration`, or `latency` declared on
+  an edge, style or edge kind (`api -> db : read latency=25`). A log time
+  scale keeps 2 ms, 25 ms and 1.5 s visibly different; `traffic.timeScale`
+  switches to `linear` or `clamp`. Node color is decaying heat for request
   rate and error ratio (`hooks.colorizeNode` to override).
 - Edge kinds carry primitive operations: `publish`/`enqueue` enqueue into the
   target queue on arrival, `consume`/`dequeue` dequeue on departure, `push`/`pop`
@@ -223,6 +230,8 @@ viz.traffic.replay({ from: Date.now() - 60000, speed: 4 });   // replay; .pause(
   `deadLetter` node.
 - Event mode degrades to rate mode automatically above `autoThreshold` events
   per second and caps live particles at `maxParticles`.
+- `setSpeed(n)`, `pause()` and `play()` work on live traffic too: slow motion
+  and freeze-frame for particles, heat and rate mode alike.
 - Hooks: `onBeforeLayout`, `onAfterLayout`, `onTraversal` (return `false` to
   drop), `onFrame`, `colorizeNode`.
 
@@ -258,8 +267,10 @@ themes, input sources, DSL keywords and interaction plugins
   InstancedMesh per node shape, merged line geometry, instanced particles,
   canvas-sprite labels (or your own `labels(node, theme)` for troika),
   `viz.layers.explode() / collapse() / isolate(id) / fade(id, opacity)`,
-  picking (`select` / `hover` events). No custom shaders, so a WebGPURenderer
-  can be injected through `createRenderer`.
+  picking (`select` / `hover` events), `+n` badges on full queues and stacks,
+  and item updates redrawn at most once per frame. No custom shaders, so a
+  WebGPURenderer can be injected through `createRenderer` (the environment
+  and bloom effects then switch off).
 - **SVG** (`svgRenderer(options)` / `renderToString(scene, { theme })`): a
   separate 2D renderer with `<title>` / `<desc>` accessibility metadata, CSS
   transitions and `layerMode: 'stack' | 'oblique' | 'flat'`. Works in Node.
@@ -281,6 +292,11 @@ themes, input sources, DSL keywords and interaction plugins
   server-driven phases (surge, scale-out, incident, maintenance), replay, an OpenTelemetry
   sample and SVG export. See [its README](https://github.com/cschrumm/system-visualizer-js/blob/main/examples/fastapi-site/README.md); run with
   `pnpm build` then `pnpm example`.
+- `examples/advancedsample` — a .NET 11 Blazor Server site that plays a simulated card-payments
+  platform in 3D: four queues with autoscaling worker pools between them, calls to external APIs,
+  a ledger in SQL Server, a dead-letter queue parallel to the queues, slow motion and pause, a live
+  HUD, and a night look (tone mapping, fog, lit ground, bloom). See
+  [its README](https://github.com/cschrumm/system-visualizer-js/blob/main/examples/advancedsample/README.md); run with `pnpm build` then `pnpm example:blazor`.
 - `apps/playground` — the Vite playground used during development (`pnpm dev`).
 
 ## Development
@@ -291,6 +307,7 @@ pnpm test          # vitest
 pnpm build         # tsdown + tsc declarations
 pnpm check         # lint, test, build, typecheck, publint, attw, license gate, size budgets
 pnpm test:py       # pytest suite of the FastAPI example (pip install -r examples/fastapi-site/requirements-dev.txt)
+pnpm test:dotnet   # xUnit suite of the Blazor example (.NET 11 SDK)
 pnpm dev           # playground (Vite)
 ```
 

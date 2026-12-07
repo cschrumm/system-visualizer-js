@@ -30,5 +30,7 @@
     "url": "git+https://github.com/cschrumm/system-visualizer-js.git",
     "directory": "packages/adapter-otel"
   },
+  "homepage": "https://github.com/cschrumm/system-visualizer-js/tree/main/packages/adapter-otel#readme",
+  "bugs": { "url": "https://github.com/cschrumm/system-visualizer-js/issues" },
   "publishConfig": { "access": "public" }
 }

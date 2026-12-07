@@ -13,7 +13,7 @@ const rootDir = resolve(pkgDir, '../..');
 const pkg = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'));
 const require = createRequire(import.meta.url);
 
-const banner = `/*! ${pkg.name} v${pkg.version} | Apache-2.0 | https://github.com/systemviz/systemviz */`;
+const banner = `/*! ${pkg.name} v${pkg.version} | Apache-2.0 | https://github.com/cschrumm/system-visualizer-js */`;
 
 /** Locate a dependency's package directory even when its exports map hides package.json. */
 function packageDir(name) {
@@ -93,7 +93,9 @@ for (const minify of [false, true]) {
     globalName: 'SystemViz',
     deps: { neverBundle: [], alwaysBundle: ['three', /^three\//], onlyBundle: false },
     outDir: 'dist',
-    sourcemap: true,
+    // No maps for the standalone bundle: with three.js inlined they are ~8 MB, and
+    // the ESM builds (which do have maps) are the ones to debug with.
+    sourcemap: false,
     minify,
     outExtensions: () => ({ js: minify ? '.min.js' : '.js' }), // tsdown adds the .iife infix
     banner: { js: iifeBanner },

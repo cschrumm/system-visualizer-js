@@ -35,5 +35,7 @@
     "url": "git+https://github.com/cschrumm/system-visualizer-js.git",
     "directory": "packages/layout-elk"
   },
+  "homepage": "https://github.com/cschrumm/system-visualizer-js/tree/main/packages/layout-elk#readme",
+  "bugs": { "url": "https://github.com/cschrumm/system-visualizer-js/issues" },
   "publishConfig": { "access": "public" }
 }

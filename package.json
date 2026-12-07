@@ -22,7 +22,7 @@
     "size": "pnpm --filter systemviz run size",
     "dev": "pnpm --filter playground run dev",
     "changeset": "changeset",
-    "version-packages": "changeset version",
+    "version-packages": "changeset version && node scripts/sync-version.mjs",
     "release": "pnpm run build && changeset publish",
     "example": "cd examples/fastapi-site && python3 -m app",
     "example:blazor": "dotnet run --project examples/advancedsample/src/AdvancedSample",

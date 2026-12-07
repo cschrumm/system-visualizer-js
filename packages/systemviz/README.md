@@ -226,8 +226,9 @@ viz.traffic.replay({ from: Date.now() - 60000, speed: 4 });   // replay; .pause(
   rate and error ratio (`hooks.colorizeNode` to override).
 - Edge kinds carry primitive operations: `publish`/`enqueue` enqueue into the
   target queue on arrival, `consume`/`dequeue` dequeue on departure, `push`/`pop`
-  drive stacks, topics fan out to their subscribers, full queues overflow to a
-  `deadLetter` node.
+  drive stacks, `move` carries an item from one queue to another (a DLQ redrive),
+  topics fan out to their subscribers, full queues overflow to a `deadLetter`
+  node. The `itemColor` style colors a node's items (red dead letters, say).
 - Event mode degrades to rate mode automatically above `autoThreshold` events
   per second and caps live particles at `maxParticles`.
 - `setSpeed(n)`, `pause()` and `play()` work on live traffic too: slow motion
@@ -294,7 +295,7 @@ themes, input sources, DSL keywords and interaction plugins
   `pnpm build` then `pnpm example`.
 - `examples/advancedsample` — a .NET 11 Blazor Server site that plays a simulated card-payments
   platform in 3D: four queues with autoscaling worker pools between them, calls to external APIs,
-  a ledger in SQL Server, a dead-letter queue parallel to the queues, slow motion and pause, a live
+  a ledger in SQL Server, a dead-letter queue in front of each queue, slow motion and pause, a live
   HUD, and a night look (tone mapping, fog, lit ground, bloom). See
   [its README](https://github.com/cschrumm/system-visualizer-js/blob/main/examples/advancedsample/README.md); run with `pnpm build` then `pnpm example:blazor`.
 - `apps/playground` — the Vite playground used during development (`pnpm dev`).

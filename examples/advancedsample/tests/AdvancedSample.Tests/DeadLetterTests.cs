@@ -25,7 +25,7 @@ public class DeadLetterTests(AutopilotCycle cycle) : IClassFixture<AutopilotCycl
     private static readonly TimingOptions Timing = new();
 
     [Fact]
-    public void MalformedPaymentsGoStraightToTheDlq()
+    public void MalformedPaymentsGoStraightToTheDlqOfTheFirstQueue()
     {
         var hops = cycle.Traversals;
         var poison = hops.Where(e => e.Kind == "enqueue" && e.Attrs?.Error == "InvalidCardDataException").ToList();
@@ -33,7 +33,7 @@ public class DeadLetterTests(AutopilotCycle cycle) : IClassFixture<AutopilotCycl
         Assert.NotEmpty(poison);
         Assert.All(poison, dead =>
         {
-            Assert.Equal(("payments.dlq", "error", "authorize", 1), (dead.To, dead.Status, dead.Attrs!.Stage, dead.Attrs.Attempt));
+            Assert.Equal(("payments.received.dlq", "error", "authorize", 1), (dead.To, dead.Status, dead.Attrs!.Stage, dead.Attrs.Attempt));
             Assert.StartsWith("authorizer-", dead.From);
             Assert.DoesNotContain(hops, e => e.Payload == dead.Payload && e.Kind == "retry");
             Assert.Contains(hops, e => e.Payload == dead.Payload && e.Kind == "reply" && e.Status == "error" && e.T < dead.T);
@@ -66,7 +66,7 @@ public class DeadLetterTests(AutopilotCycle cycle) : IClassFixture<AutopilotCycl
     }
 
     [Fact]
-    public void OutageDeadLettersAreErrorsDroppedIntoTheFraudPort()
+    public void OutageDeadLettersAreErrorsDroppedIntoTheDlqOfTheFraudStagesQueue()
     {
         var edges = cycle.InitialModel["edges"]!.AsArray().OfType<JsonObject>()
             .Select(e => new VizEdge((string?)e["id"] ?? $"{e["from"]}->{e["to"]}", (string)e["from"]!, (string)e["to"]!, (string)e["kind"]!, (string?)e["fromPort"], (string?)e["toPort"]))
@@ -77,9 +77,9 @@ public class DeadLetterTests(AutopilotCycle cycle) : IClassFixture<AutopilotCycl
         Assert.True(dead.Count(e => e.T is >= 65_000 and < 100_000) > 5, "the outage dead-lettered almost nothing");
         Assert.All(dead, e =>
         {
-            Assert.Equal("error", e.Status);
+            Assert.Equal(("error", "payments.converted.dlq"), (e.Status, e.To));
             Assert.StartsWith("screener-", e.From);
-            Assert.Equal(("dlq", "fraud"), (edges[$"{e.From}->payments.dlq"].FromPort, edges[$"{e.From}->payments.dlq"].ToPort));
+            Assert.Equal(("dlq", "in"), (edges[$"{e.From}->payments.converted.dlq"].FromPort, edges[$"{e.From}->payments.converted.dlq"].ToPort));
         });
         var exhausted = dead.Where(e => e.Attrs!.Error == "RiskApiTimeoutException").ToList();
         Assert.NotEmpty(exhausted);
@@ -88,39 +88,41 @@ public class DeadLetterTests(AutopilotCycle cycle) : IClassFixture<AutopilotCycl
     }
 
     [Fact]
-    public void ReplayPutsDeadLettersBackAtTheStartOfThePipeline()
+    public void ReplaySendsEachDeadLetterBackToTheQueueItFailedFrom()
     {
         var sim = TestScene.Simulation();
+        var stages = TestScene.Load().Topology.Stages;
         var before = SimRunner.Run(sim, 110_000, 100).OfType<TraversalEvent>().ToList();
-        var waiting = sim.Snapshot().Totals.DlqDepth;
-        Assert.True(waiting > 5, $"only {waiting} dead letters to replay");
+        var waiting = sim.Snapshot().Stages.ToDictionary(s => s.Dlq, s => s.DlqDepth);
+        Assert.True(waiting.Values.Sum() > 5, $"only {waiting.Values.Sum()} dead letters to replay");
+        Assert.True(waiting.Count(w => w.Value > 0) >= 2, "dead letters in fewer than two DLQs");
 
         sim.ReplayDlq();
         var after = sim.DrainEvents().Concat(SimRunner.Run(sim, 200_000, 100)).OfType<TraversalEvent>().ToList();
 
-        var taken = after.Where(e => e.Kind == "consume" && e.From == "payments.dlq").ToList();
-        Assert.Equal(waiting, taken.Count);
-        Assert.All(taken, e => Assert.Equal("dlq-replayer", e.To));
-        Assert.All(taken.Zip(taken.Skip(1)), p => Assert.True(p.Second.T - p.First.T >= 200, "faster than 5/s"));
-        Assert.Equal(110_000, taken[0].T);
-
-        // Oldest first: the order the dead letters landed.
-        var landingOrder = before.Where(e => e.Kind == "enqueue").OrderBy(e => SimTime.Round(e.T + e.Duration)).Select(e => e.Payload).Take(waiting);
-        Assert.Equal(landingOrder, taken.Select(e => e.Payload));
-
-        foreach (var consume in taken)
+        Assert.Equal(waiting.Values.Sum(), after.Count(e => e.Kind == "move"));
+        foreach (var stage in stages)
         {
-            var publish = after.Single(e => e.Kind == "publish" && e.From == "dlq-replayer" && e.Payload == consume.Payload);
-            Assert.Equal(("payments.received", SimTime.Round(consume.T + consume.Duration)), (publish.To, publish.T));
-            Assert.Contains(after, e => e.Kind == "consume" && e.From == "payments.received" && e.Payload == consume.Payload);
+            // each DLQ moves its own letters back into its own queue, oldest first, at its own pace
+            var moved = after.Where(e => e.Kind == "move" && e.From == stage.Dlq).ToList();
+            Assert.Equal(waiting[stage.Dlq], moved.Count);
+            Assert.All(moved, e => Assert.Equal(stage.Input, e.To));
+            Assert.All(moved.Zip(moved.Skip(1)), p => Assert.True(p.Second.T - p.First.T >= 200, "faster than 5/s"));
+            if (moved.Count > 0) Assert.Equal(110_000, moved[0].T);
+            var landingOrder = before.Where(e => e.Kind == "enqueue" && e.To == stage.Dlq).OrderBy(e => SimTime.Round(e.T + e.Duration)).Select(e => e.Payload).Take(waiting[stage.Dlq]);
+            Assert.Equal(landingOrder, moved.Select(e => e.Payload));
+
+            // the stage that failed takes each one up again, after it has landed
+            foreach (var move in moved)
+                Assert.Contains(after, e => e.Kind == "consume" && e.From == stage.Input && e.Payload == move.Payload && e.T >= SimTime.Round(move.T + move.Duration));
         }
 
         // Poison stays poison: replayed malformed payments fail at the first stage again.
-        var replayed = taken.Select(e => e.Payload).ToHashSet();
+        var replayed = after.Where(e => e.Kind == "move").Select(e => e.Payload).ToHashSet();
         var poison = before.Where(e => e.Kind == "enqueue" && e.Attrs?.Error == "InvalidCardDataException" && replayed.Contains(e.Payload)).Select(e => e.Payload).ToList();
         Assert.NotEmpty(poison);
-        Assert.All(poison, payload => Assert.Contains(after, e => e.Kind == "enqueue" && e.Payload == payload && e.Attrs?.Error == "InvalidCardDataException"));
-        Assert.Equal(waiting, sim.Snapshot().Totals.Replayed);
+        Assert.All(poison, payload => Assert.Contains(after, e => e.Kind == "enqueue" && e.To == "payments.received.dlq" && e.Payload == payload && e.Attrs?.Error == "InvalidCardDataException"));
+        Assert.Equal(waiting.Values.Sum(), sim.Snapshot().Totals.Replayed);
     }
 
     [Fact]
@@ -135,10 +137,12 @@ public class DeadLetterTests(AutopilotCycle cycle) : IClassFixture<AutopilotCycl
 
         sim.PurgeDlq();
 
-        var purge = Assert.Single(sim.DrainEvents());
-        Assert.Equal(new PrimitiveOpEvent(SimTime.Floor(sim.Now), "payments.dlq", "clear"), purge);
+        // one clear per DLQ
+        var purges = sim.DrainEvents();
+        Assert.Equal<VizEvent>([.. TestScene.Load().Topology.Stages.Select(s => new PrimitiveOpEvent(SimTime.Floor(sim.Now), s.Dlq, "clear"))], purges);
         var after = sim.Snapshot().Totals;
         Assert.Equal((0, before.DlqInTransit, before.DlqDepth), (after.DlqDepth, after.DlqInTransit, after.Purged));
+        Assert.All(sim.Snapshot().Stages, s => Assert.Equal(0, s.DlqDepth));
         Assert.True(sim.Conservation().Balanced);
 
         sim.AdvanceBy(Timing.DeadLetter.MaxMs);

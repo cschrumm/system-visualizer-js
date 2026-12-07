@@ -33,8 +33,8 @@ public class SerializationTests
     public void EdgeAdd()
     {
         AssertJson(
-            """{"t":2000,"type":"edge.add","edge":{"id":"screener-5->payments.dlq","from":"screener-5","to":"payments.dlq","kind":"enqueue","fromPort":"dlq","toPort":"fraud"}}""",
-            new EdgeAddEvent(2000, new VizEdge("screener-5->payments.dlq", "screener-5", "payments.dlq", "enqueue", "dlq", "fraud")));
+            """{"t":2000,"type":"edge.add","edge":{"id":"screener-5->payments.converted.dlq","from":"screener-5","to":"payments.converted.dlq","kind":"enqueue","fromPort":"dlq","toPort":"in"}}""",
+            new EdgeAddEvent(2000, new VizEdge("screener-5->payments.converted.dlq", "screener-5", "payments.converted.dlq", "enqueue", "dlq", "in")));
         AssertJson(
             """{"t":2000,"type":"edge.add","edge":{"id":"screener-5->screener-5","from":"screener-5","to":"screener-5","kind":"retry"}}""",
             new EdgeAddEvent(2000, new VizEdge("screener-5->screener-5", "screener-5", "screener-5", "retry")));
@@ -61,10 +61,10 @@ public class SerializationTests
     public void Markers()
     {
         AssertJson(
-            """{"t":5000,"type":"sim.checkpoint","depths":{"payments.received":14,"payments.dlq":17}}""",
-            new CheckpointEvent(5000, new Dictionary<string, int> { ["payments.received"] = 14, ["payments.dlq"] = 17 }));
+            """{"t":5000,"type":"sim.checkpoint","depths":{"payments.received":14,"payments.received.dlq":17}}""",
+            new CheckpointEvent(5000, new Dictionary<string, int> { ["payments.received"] = 14, ["payments.received.dlq"] = 17 }));
         AssertJson("""{"t":61234.5,"type":"sim.speed","speed":0.25,"paused":false}""", new SpeedEvent(61234.5, 0.25, false));
-        AssertJson("""{"t":61234.5,"type":"primitive.op","id":"payments.dlq","op":"clear"}""", new PrimitiveOpEvent(61234.5, "payments.dlq", "clear"));
+        AssertJson("""{"t":61234.5,"type":"primitive.op","id":"payments.converted.dlq","op":"clear"}""", new PrimitiveOpEvent(61234.5, "payments.converted.dlq", "clear"));
     }
 
     [Fact]

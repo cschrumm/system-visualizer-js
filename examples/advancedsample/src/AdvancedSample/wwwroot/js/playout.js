@@ -152,9 +152,10 @@ export function createPlayout(options = {}) {
 }
 
 /**
- * Exact repair for the one way a visual queue can drift: a consume that leaves an
- * empty queue (its message's publish particle has not landed yet). The message id
- * is remembered, and when its enqueue lands it is taken straight back out.
+ * Exact repair for the one way a visual queue can drift: a consume (or the departure
+ * of a move) that leaves an empty queue, because its message's particle has not landed
+ * yet. The message id is remembered, and when its enqueue lands it is taken straight
+ * back out.
  */
 export function createQueueGuard(viz, options = {}) {
   const tombstones = new Map();
@@ -198,9 +199,13 @@ export function reconcileQueue(items, expected, makeId = (i) => `~pad-${i}`) {
   return out;
 }
 
-/** Traversal kinds that put an item into their target queue when the particle lands, and that take one out when it leaves. */
-const ENQUEUE_KINDS = new Set(['publish', 'enqueue']);
-const DEQUEUE_KINDS = new Set(['consume', 'dequeue']);
+/**
+ * Traversal kinds that put an item into their target queue when the particle lands, and that take
+ * one out of their source queue when it leaves. A `move` (a DLQ sending a message back to its
+ * queue) does both.
+ */
+const ENQUEUE_KINDS = new Set(['publish', 'enqueue', 'move']);
+const DEQUEUE_KINDS = new Set(['consume', 'dequeue', 'move']);
 
 /**
  * Safety net behind the playout and the guard: compares the visual queue depths

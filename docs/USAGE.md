@@ -303,6 +303,7 @@ Built-in edge kinds and the primitive operation they trigger:
 | `dequeue` | solid | same as `consume` |
 | `push` | solid | `push` on the target when the particle arrives |
 | `pop` | solid | `pop` on the source when the particle spawns |
+| `move` | dashed | `dequeue` on the **source** when the particle **spawns**, then `enqueue` on the **target** when it **arrives**: one item moves between two queues (a dead-letter queue sending its messages back, for example) |
 | `error` | dashed | none; particles use the error color |
 | `retry` | dashed, slower | none |
 | `read`, `write` | solid | none |
@@ -392,6 +393,7 @@ A `style` object on the element itself overrides all selectors. Properties:
 | `speed` | edges | particle speed multiplier, applied after latency |
 | `latency` | edges | how long the operation takes, in ms or `[min, max]`; the edge's own `latency` field wins |
 | `particleColor`, `particleSize` | edges | particle overrides |
+| `itemColor` | nodes | fill of the node's items (queue slots, stack frames, tree nodes) instead of the theme's `item.fill`; red dead letters in a dead-letter queue, for example |
 | `fill`, `stroke` | groups | box and header colors |
 | `material` | nodes, edges | named material, as the element's own `material` field |
 
@@ -934,8 +936,11 @@ What a traversal does:
   is created when `autoEdges` is on.
 - The edge kind's operation fires: `publish` / `enqueue` enqueue the payload
   into the target queue on arrival, `consume` / `dequeue` dequeue from the
-  source on departure, `push` / `pop` drive stacks. Topics fan out one
-  traversal per outgoing edge.
+  source on departure, `push` / `pop` drive stacks, and `move` does both ends
+  (dequeue on departure, enqueue on arrival). Topics fan out one traversal per
+  outgoing edge. A custom edge kind binds its operations with `op`, `opAt` and
+  `opTarget`, or several with `ops: [{ op, at, target }]` (see
+  [section 15](#15-extending-systemviz)).
 - The target's heat and request rate increase; `status: 'error'` also raises
   its error ratio. Heat decays at `heatDecay` per second and tints the node
   from its base color towards the theme's `heat.hot` and `heat.error` colors.
@@ -1151,7 +1156,13 @@ Items can be any value; strings become `{ id, label }`. Behaviour worth knowing:
   SVG and in 3D (on top of an upright column, or at the corner of a flat base).
 - A flat queue given an explicit `width` wider than its slots spreads them
   evenly over it, one cell per unit of capacity (or per drawn slot), so slots
-  keep their places as it fills: a long dead-letter trough fills end to end.
+  keep their places as it fills: a long, flat trough fills end to end.
+- A `move` traversal between two queues dequeues the source's head when the
+  particle leaves and enqueues the payload into the target when it lands, so
+  one event carries an item from one queue to another (see
+  [section 10.2](#102-dead-letter-queues)).
+- A node's `itemColor` style colors its items instead of the theme's
+  `item.fill`, in SVG and in 3D: red letters in a dead-letter queue, for example.
 - A topic's `publish` emits one `consume` traversal per outgoing edge, so the
   server only has to send the publish.
 - Tree `insert` under a path-string parent keeps the items as paths; under an
@@ -1192,6 +1203,70 @@ want the layout to stay still. An unbounded `orthogonal` queue with an
 explicit `width` and `height` also stays put: its base keeps that size, its
 column grows upward (up to 12 slots and a `+n` badge), and it only relayouts
 if the column would push a layer above it.
+
+### 10.2 Dead-letter queues
+
+There are two ways to model a dead-letter queue (DLQ).
+
+**Overflow DLQ.** Give a bounded queue a `deadLetter` node. An `enqueue` past
+its `capacity` reports an overflow, and the item travels to the DLQ as an
+`error` traversal (along the edge between them, or is enqueued directly when
+there is none). Use this when "dead letter" means "no room".
+
+**Per-queue DLQ with a redrive.** In most brokers (SQS, Service Bus, RabbitMQ),
+each queue has its own DLQ. Consumers send it the messages they give up on,
+and a redrive later sends them back to the queue they came from. Model it as a
+second queue next to the first, with these edges:
+
+- `enqueue` edges from the consumers to the DLQ, for the failures (send them
+  with `status: 'error'` so the particles are red);
+- one `move` edge from the DLQ back to its queue, for the redrive.
+
+```json
+{
+  "nodes": [
+    { "id": "orders", "kind": "queue", "orthogonal": true, "width": 120, "height": 92 },
+    { "id": "orders.dlq", "kind": "queue", "orthogonal": true, "width": 120, "height": 92,
+      "style": { "color": "#3a0a10", "itemColor": "#e5484d" } },
+    { "id": "worker", "kind": "service" }
+  ],
+  "edges": [
+    { "from": "orders", "to": "worker", "kind": "consume" },
+    { "from": "worker", "to": "orders.dlq", "kind": "enqueue" },
+    { "from": "orders.dlq", "to": "orders", "kind": "move" }
+  ]
+}
+```
+
+In the DSL, the same scene is:
+
+```
+queue orders orthogonal width=120 height=92
+queue orders.dlq orthogonal width=120 height=92
+service worker
+orders -> worker : consume
+worker -> orders.dlq : enqueue
+orders.dlq -> orders : move
+style #orders.dlq color=#3a0a10 item-color=#e5484d
+```
+
+The traffic is then:
+
+```js
+viz.traffic.emit({ from: 'orders', to: 'worker', kind: 'consume', payload: 'm1' });
+// the worker gives up on m1
+viz.traffic.emit({ from: 'worker', to: 'orders.dlq', kind: 'enqueue', status: 'error', payload: 'm1' });
+// later, a redrive: orders.dlq loses its head now, orders gets m1 when the particle lands
+viz.traffic.emit({ from: 'orders.dlq', to: 'orders', kind: 'move', payload: 'm1' });
+// or drop the dead letters
+viz.traffic.emit({ type: 'primitive.op', id: 'orders.dlq', op: 'clear' });
+```
+
+The DLQ is FIFO like any queue: `move` takes its oldest letter. Both ends of a
+`move` need queue operations (`dequeue` on the source, `enqueue` on the
+target), so it works between queues, and into topics, but not from a stack.
+[The Blazor Server example](#20-the-blazor-server-example) uses this pattern for
+four queues.
 
 ---
 
@@ -1447,7 +1522,7 @@ const viz = createSystemViz(el, { registry });
 |---|---|---|
 | Node kind | `registerKind({ kind, shape, width, height, depth, color, aliases })` | shapes: `box`, `rounded`, `cylinder`, `bar`, `sphere`, `plane`, `hexagon`, `capsule`, `frame` |
 | Primitive | `registerPrimitive({ kind, schema, defaults, layout, ops })` | `layout(node, ctx)` returns `{ width, height, depth, items, meta }`; `ops[name](node, ...args)` mutates the node and returns a result (`{ overflow, deadLetter }` and `{ fanout, item }` are understood by the viz) |
-| Edge kind | `registerEdgeKind({ kind, color, dash, arrow, width, speed, latency, op, opAt, opTarget })` | `op` is the primitive operation to fire, `opAt` is `spawn` or `arrive`, `opTarget` is `from` or `to` |
+| Edge kind | `registerEdgeKind({ kind, color, dash, arrow, width, speed, latency, op, opAt, opTarget, ops })` | `op` is the primitive operation to fire, `opAt` is `spawn` or `arrive`, `opTarget` is `from` or `to`; `ops: [{ op, at, target }]` adds more, run after `op` (the built-in `move` is `dequeue` at spawn on `from`, then `enqueue` on arrival at `to`) |
 | Layout engine | `registerLayout({ id, layout(graph, options, signal), capabilities })` | returns `{ nodes: Map<id, Rect>, edges?, ranks?, rankBands?, width, height }`; coordinates are centers |
 | Router | `registerRouter({ id, route(req) })` | returns a 2D polyline from the source to the target rectangle |
 | Post-processor | `registerPostProcessor({ id, process(scene, ctx) })` | may mutate or return a new scene |
@@ -1634,13 +1709,13 @@ plays a simulated card-payments platform in 3D:
 - four worker pools that autoscale with their queue depth sit between the
   queues, calling external APIs on a raised layer;
 - ledger writers commit to SQL Server;
-- failures retry on a self-loop and end in a dead-letter queue that runs
-  parallel to the queues;
+- failures retry on a self-loop and end in the dead-letter queue of the queue
+  they came from, which can send them back;
 - a live HUD tracks it all.
 
 Run it with `corepack pnpm build`, then
 `dotnet run --project examples/advancedsample/src/AdvancedSample`
-(http://localhost:5167).
+(http://localhost:5167). It needs the .NET 11 SDK (`examples/advancedsample/global.json`).
 
 It shows several library features working together:
 
@@ -1658,6 +1733,10 @@ It shows several library features working together:
 - **Live scaling.** Instances arrive and leave as `node.add` / `edge.add` /
   `node.remove` events on a one-second autoscaler tick
   ([section 9](#9-structural-events-and-the-graph-api)).
+- **Dead-letter queues.** Each queue has an upright DLQ in front of it whose
+  messages are drawn red (the `itemColor` style, [section 4.7](#47-styles)). A
+  replay sends them back along `move` edges, which dequeue from the DLQ and
+  enqueue into the queue ([section 10.2](#102-dead-letter-queues)).
 
 The C# simulation is deterministic and stamps every event with its sim time.
 The page replays the stream through a small playout buffer
@@ -1665,6 +1744,49 @@ The page replays the stream through a small playout buffer
 checkpoints travel inside the stream as markers. The
 [example README](../examples/advancedsample/README.md) describes the protocol
 and the simulation's tuning.
+
+### 20.1 The dead-letter queues
+
+| Stage | Reads from | Dead letters go to | Typical failures |
+|---|---|---|---|
+| Authorizers | `payments.received` | `payments.received.dlq` | malformed card data (poison), Card Network timeouts after the retries |
+| FX converters | `payments.authorized` | `payments.authorized.dlq` | unsupported currency |
+| Fraud screeners | `payments.converted` | `payments.converted.dlq` | Risk API timeouts after the retries (the "Risk API outage" chaos preset) |
+| Ledger writers | `payments.screened` | `payments.screened.dlq` | duplicate key (SQL error 2627) |
+
+**Replay** in the control bar sends every letter that has landed back into
+the queue it failed from, oldest first, five per second per DLQ, as one `move`
+traversal each. The stage that failed then takes the payment up again: a
+poison payment fails again, a payment that hit an outage usually goes
+through. **Purge** drops the letters that have landed in all four DLQs. Letters
+still in flight land afterwards. Each stage card in the HUD shows the letters
+waiting in its own DLQ, the ones in flight (`+n`) and the share of the last
+minute's payments that it dead-lettered. The top bar and the KPI strip show the
+totals.
+
+### 20.2 Checking that the picture matches the simulation
+
+The chip in the scene's bottom-right corner shows the frame rate, the
+particles in flight and how far the page trails the server. Its tooltip
+counts the playout's repairs:
+
+- **guard heals:** a message was taken off a queue before its particle had
+  visibly landed, and the guard removed it when it did;
+- **depth corrections:** a queue differed from the stream's checkpoint twice in
+  a row and was resized;
+- **max queue drift:** the largest difference seen at any checkpoint.
+
+All three stay at 0 when the page keeps up. Frames longer than about
+250 ms ÷ the speed (about 80 ms at 3×) can let a consume run before its
+message lands, and the guard then repairs it. This can happen while the
+browser is busy elsewhere, for example while you take screenshots of the page.
+Reload the page to reset the counters (and start a fresh simulation).
+
+To test the sample, run `corepack pnpm test:dotnet` (xUnit, including a
+recorded golden stream) and
+`corepack pnpm vitest run test/scenario/advanced-example.test.js`, which plays the
+recorded stream through the page's playout headlessly and requires zero
+repairs.
 
 ---
 
@@ -1688,3 +1810,24 @@ and the simulation's tuning.
 - **ELK runs on the main thread**: pass `workerUrl` to the ELK adapter.
 - **The example page shows a yellow banner**: run `corepack pnpm build` so
   `packages/systemviz/dist` exists, or point `SYSTEMVIZ_DIST` at a build.
+- **A `move` traversal reports `Kind "stack" has no operation "dequeue"`**: `move` dequeues from
+  its source and enqueues into its target, so both must be queues (or the
+  target a topic). Stacks use `push` and `pop`.
+- **Items keep the theme color**: `itemColor` is a style key. Put it in the
+  node's `style` or in a `styles` selector (`"#orders.dlq": { "itemColor": ... }`,
+  DSL `style #orders.dlq item-color=...`), not on the node itself.
+- **The Blazor example does not start**: install the .NET 11 SDK that
+  `examples/advancedsample/global.json` asks for. If port 5167 is taken, stop
+  the other process or pass another address:
+  `dotnet run --project examples/advancedsample/src/AdvancedSample -- --urls http://localhost:5170`. Stop a
+  running copy before building the same project again: both use its `obj/`
+  folder.
+- **The Blazor example shows an old look after a library change**: rebuild
+  with `corepack pnpm build`, then reload with the cache bypassed
+  (Ctrl+Shift+R), because the browser may keep the previous bundle.
+- **The Blazor example's telemetry chip counts repairs**: see
+  [section 20.2](#202-checking-that-the-picture-matches-the-simulation).
+- **`GoldenStreamTests` fails after a change to the Blazor simulation**: if
+  the change is intended, regenerate the fixture with
+  `UPDATE_GOLDEN=1 dotnet test` in `examples/advancedsample` and commit it; the
+  root vitest replay then checks the new recording.

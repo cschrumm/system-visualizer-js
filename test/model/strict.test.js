@@ -75,6 +75,10 @@ describe('validateModel({ strict: true })', () => {
       'groups[0].pinned: pinned must be a boolean',
     ]);
   });
+  it('knows the move edge kind', () => {
+    const m = { nodes: [{ id: 'q', kind: 'queue' }, { id: 'q.dlq', kind: 'queue' }], edges: [{ from: 'q.dlq', to: 'q', kind: 'move' }] };
+    expect(strict(m)).toEqual({ valid: true, errors: [] });
+  });
   it('always accepts description, data, meta and x-/_ extension keys', () => {
     expect(strict({ title: 'demo', nodes: [{ id: 'a', description: 'd', data: { any: 1 }, meta: {}, 'x-owner': 'team', _note: 1 }] }).valid).toBe(true);
   });

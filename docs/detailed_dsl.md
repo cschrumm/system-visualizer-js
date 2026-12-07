@@ -86,7 +86,7 @@ text is `.sv`.
 Built-in node kinds are `service`, `database`, `cache`, `client`, `external`,
 `gateway`, `function`, `storage`, `queue`, `topic` (`bus`), `stack`, `tree` and
 `box`. Edge kinds are `call`, `reply`, `publish`, `consume`, `enqueue`,
-`dequeue`, `push`, `pop`, `error`, `retry`, `read`, `write` and `stream`.
+`dequeue`, `push`, `pop`, `move`, `error`, `retry`, `read`, `write` and `stream`.
 Kinds and DSL keywords can be extended through the registry (see
 [USAGE.md section 15](USAGE.md#15-extending-systemviz)).
 
@@ -98,7 +98,11 @@ latency=12`, `api -> s3 : write latency=[80, 400]` or `style edge.read
 latency=5` (see [USAGE.md section 8.7](USAGE.md#87-time-and-latency)). The style
 properties that the advanced features use are `material` (nodes and edges),
 `width` (edges, which is also the tube radius of an edge with a material) and
-`orthogonal` (queues, stacks and trees).
+`orthogonal` (queues, stacks and trees). `item-color` (`itemColor`) colors the
+items of queues, stacks and trees, for example the dead letters of one queue:
+`style #orders.dlq item-color=#e5484d`. A `move` edge
+(`orders.dlq -> orders : move`) carries an item from one queue to the other;
+see [USAGE.md section 10.2](USAGE.md#102-dead-letter-queues).
 
 ---
 

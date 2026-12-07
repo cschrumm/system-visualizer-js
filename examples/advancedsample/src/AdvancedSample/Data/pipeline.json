@@ -1,7 +1,7 @@
 {
   "$schema": "../../../../../docs/schema/systemviz.schema.json",
   "title": "Payments pipeline",
-  "description": "Card payments flow through four queues and four autoscaling worker pools into SQL Server; failures land in a dead-letter queue. Worker instances are added and removed at runtime by the simulation.",
+  "description": "Card payments flow through four queues and four autoscaling worker pools into SQL Server; failures land in the dead-letter queue of the queue they came from, which can send them back. Worker instances are added and removed at runtime by the simulation.",
   "version": 1,
   "layers": [
     { "id": "ground", "z": 0, "label": "Payments platform" },
@@ -10,10 +10,10 @@
   "nodes": [
     { "id": "feed", "kind": "client", "label": "Payment feed", "layer": "ground", "x": 80, "y": 260, "width": 120, "height": 48, "ports": ["out/right/0.5"] },
 
-    { "id": "payments.received", "kind": "queue", "label": "payments.received", "layer": "ground", "x": 330, "y": 260, "width": 120, "height": 92, "orthogonal": true, "material": "glass", "ports": ["in/left/0.5", "out/right/0.5", "replay/bottom/0.5"] },
-    { "id": "payments.authorized", "kind": "queue", "label": "payments.authorized", "layer": "ground", "x": 830, "y": 260, "width": 120, "height": 92, "orthogonal": true, "material": "glass", "ports": ["in/left/0.5", "out/right/0.5"] },
-    { "id": "payments.converted", "kind": "queue", "label": "payments.converted", "layer": "ground", "x": 1330, "y": 260, "width": 120, "height": 92, "orthogonal": true, "material": "glass", "ports": ["in/left/0.5", "out/right/0.5"] },
-    { "id": "payments.screened", "kind": "queue", "label": "payments.screened", "layer": "ground", "x": 1830, "y": 260, "width": 120, "height": 92, "orthogonal": true, "material": "glass", "ports": ["in/left/0.5", "out/right/0.5"] },
+    { "id": "payments.received", "kind": "queue", "label": "payments.received", "layer": "ground", "x": 330, "y": 260, "width": 120, "height": 92, "orthogonal": true, "material": "glass", "ports": ["in/left/0.5", "out/right/0.5", "redrive/bottom/0.5"] },
+    { "id": "payments.authorized", "kind": "queue", "label": "payments.authorized", "layer": "ground", "x": 830, "y": 260, "width": 120, "height": 92, "orthogonal": true, "material": "glass", "ports": ["in/left/0.5", "out/right/0.5", "redrive/bottom/0.5"] },
+    { "id": "payments.converted", "kind": "queue", "label": "payments.converted", "layer": "ground", "x": 1330, "y": 260, "width": 120, "height": 92, "orthogonal": true, "material": "glass", "ports": ["in/left/0.5", "out/right/0.5", "redrive/bottom/0.5"] },
+    { "id": "payments.screened", "kind": "queue", "label": "payments.screened", "layer": "ground", "x": 1830, "y": 260, "width": 120, "height": 92, "orthogonal": true, "material": "glass", "ports": ["in/left/0.5", "out/right/0.5", "redrive/bottom/0.5"] },
 
     { "id": "sqlserver", "kind": "database", "label": "SQL Server · PaymentsDb", "layer": "ground", "x": 2330, "y": 260, "width": 110, "height": 110, "depth": 96, "material": "chrome", "ports": ["in/left/0.5"] },
 
@@ -21,8 +21,10 @@
     { "id": "fx-rates-api", "kind": "external", "label": "FX Rates API", "layer": "internet", "x": 1080, "y": 220, "width": 150, "height": 56, "material": "glass-api" },
     { "id": "risk-api", "kind": "external", "label": "Risk Scoring API", "layer": "internet", "x": 1580, "y": 220, "width": 150, "height": 56, "material": "glass-api" },
 
-    { "id": "payments.dlq", "kind": "queue", "label": "payments.dlq · dead letters", "layer": "ground", "x": 1220, "y": 620, "width": 1640, "height": 64, "material": "neon", "ports": ["authorize/top/0.0366", "fx/top/0.3415", "fraud/top/0.6463", "ledger/top/0.9512", "out/left/0.5"] },
-    { "id": "dlq-replayer", "kind": "function", "label": "DLQ replayer", "layer": "ground", "x": 250, "y": 620, "width": 110, "height": 40 }
+    { "id": "payments.received.dlq", "kind": "queue", "label": "payments.received.dlq", "layer": "ground", "x": 330, "y": 620, "width": 120, "height": 92, "orthogonal": true, "material": "neon", "style": { "color": "#3a0a10", "itemColor": "#e5484d" }, "ports": ["in/right/0.3", "redrive/top/0.5"] },
+    { "id": "payments.authorized.dlq", "kind": "queue", "label": "payments.authorized.dlq", "layer": "ground", "x": 830, "y": 620, "width": 120, "height": 92, "orthogonal": true, "material": "neon", "style": { "color": "#3a0a10", "itemColor": "#e5484d" }, "ports": ["in/right/0.3", "redrive/top/0.5"] },
+    { "id": "payments.converted.dlq", "kind": "queue", "label": "payments.converted.dlq", "layer": "ground", "x": 1330, "y": 620, "width": 120, "height": 92, "orthogonal": true, "material": "neon", "style": { "color": "#3a0a10", "itemColor": "#e5484d" }, "ports": ["in/right/0.3", "redrive/top/0.5"] },
+    { "id": "payments.screened.dlq", "kind": "queue", "label": "payments.screened.dlq", "layer": "ground", "x": 1830, "y": 620, "width": 120, "height": 92, "orthogonal": true, "material": "neon", "style": { "color": "#3a0a10", "itemColor": "#e5484d" }, "ports": ["in/right/0.3", "redrive/top/0.5"] }
   ],
   "groups": [
     { "id": "pool-authorize", "label": "Authorizers", "layer": "ground", "x": 580, "y": 260, "children": [], "layout": { "engine": "grid", "columns": 1, "direction": "DOWN", "nodeGap": 12, "rankGap": 14, "padding": 14 } },
@@ -32,24 +34,25 @@
   ],
   "edges": [
     { "from": "feed", "to": "payments.received", "kind": "publish", "fromPort": "out", "toPort": "in" },
-    { "from": "payments.dlq", "to": "dlq-replayer", "kind": "consume", "fromPort": "out" },
-    { "from": "dlq-replayer", "to": "payments.received", "kind": "publish", "toPort": "replay" }
+    { "from": "payments.received.dlq", "to": "payments.received", "kind": "move", "fromPort": "redrive", "toPort": "redrive" },
+    { "from": "payments.authorized.dlq", "to": "payments.authorized", "kind": "move", "fromPort": "redrive", "toPort": "redrive" },
+    { "from": "payments.converted.dlq", "to": "payments.converted", "kind": "move", "fromPort": "redrive", "toPort": "redrive" },
+    { "from": "payments.screened.dlq", "to": "payments.screened", "kind": "move", "fromPort": "redrive", "toPort": "redrive" }
   ],
   "styles": {
     "client": { "color": "#0e7490" },
     "queue": { "color": "#7a5214" },
     "external": { "color": "#7c3aed" },
     "database": { "color": "#10b981" },
-    "function": { "color": "#64748b" },
     "service": { "color": "#94a3b8", "material": "metal" },
     "group": { "color": "#1e293b", "opacity": 0.35 },
-    "#payments.dlq": { "color": "#3a0a10" },
     "edge.publish": { "color": "#1f5f9e", "particleColor": "#338ced" },
     "edge.consume": { "color": "#1f5f9e", "particleColor": "#338ced" },
     "edge.call": { "color": "#0f6e5f", "particleColor": "#00a888" },
     "edge.write": { "color": "#0f6e5f", "particleColor": "#00a888" },
     "edge.enqueue": { "color": "#8f2a2b", "particleColor": "#dc3c3d", "dash": true },
-    "edge.retry": { "color": "#9a6c0b", "particleColor": "#fbb315", "speed": 1 }
+    "edge.retry": { "color": "#9a6c0b", "particleColor": "#fbb315", "speed": 1 },
+    "edge.move": { "color": "#9a6c0b", "particleColor": "#fbb315", "dash": true }
   },
   "layout": { "engine": "manual", "routing": "straight", "layerGap": 260 },
   "advanced": {
@@ -61,7 +64,8 @@
       { "type": "PointLight", "name": "queue-amber", "at": "payments.converted", "z": 240, "color": "#f59e0b", "intensity": 1.2, "distance": 1500 },
       { "type": "PointLight", "name": "api-violet", "at": "fx-rates-api", "z": 160, "color": "#a78bfa", "intensity": 2, "distance": 1600 },
       { "type": "SpotLight", "name": "sql-green", "at": "sqlserver", "z": 600, "color": "#34d399", "intensity": 2.5, "angle": 26, "penumbra": 0.6 },
-      { "type": "PointLight", "name": "dlq-red", "at": "payments.dlq", "z": 140, "color": "#ef4444", "intensity": 0.9, "distance": 650 }
+      { "type": "PointLight", "name": "dlq-red-west", "at": "payments.received.dlq", "x": 250, "y": 40, "z": 140, "color": "#ef4444", "intensity": 0.9, "distance": 420 },
+      { "type": "PointLight", "name": "dlq-red-east", "at": "payments.converted.dlq", "x": 250, "y": 40, "z": 140, "color": "#ef4444", "intensity": 0.9, "distance": 420 }
     ],
     "materials": [
       { "type": "StandardMaterial", "name": "satin", "roughness": 0.45, "metalness": 0.15 },
@@ -82,12 +86,12 @@
   "x-pipeline": {
     "feed": { "node": "feed", "queue": "payments.received", "fromPort": "out", "toPort": "in" },
     "stages": [
-      { "id": "authorize", "label": "Authorizers", "app": "Authorizer", "prefix": "authorizer", "pool": "pool-authorize", "input": "payments.received", "output": "payments.authorized", "dependency": "card-network-api", "dependencyKind": "call", "dlqPort": "authorize" },
-      { "id": "fx", "label": "FX converters", "app": "FX converter", "prefix": "fx", "pool": "pool-fx", "input": "payments.authorized", "output": "payments.converted", "dependency": "fx-rates-api", "dependencyKind": "call", "dlqPort": "fx" },
-      { "id": "fraud", "label": "Fraud screeners", "app": "Fraud screener", "prefix": "screener", "pool": "pool-fraud", "input": "payments.converted", "output": "payments.screened", "dependency": "risk-api", "dependencyKind": "call", "dlqPort": "fraud" },
-      { "id": "ledger", "label": "Ledger writers", "app": "Ledger writer", "prefix": "ledger", "pool": "pool-ledger", "input": "payments.screened", "output": null, "dependency": "sqlserver", "dependencyKind": "write", "dependencyPort": "in", "dlqPort": "ledger" }
+      { "id": "authorize", "label": "Authorizers", "app": "Authorizer", "prefix": "authorizer", "pool": "pool-authorize", "input": "payments.received", "output": "payments.authorized", "dependency": "card-network-api", "dependencyKind": "call", "dlq": "payments.received.dlq" },
+      { "id": "fx", "label": "FX converters", "app": "FX converter", "prefix": "fx", "pool": "pool-fx", "input": "payments.authorized", "output": "payments.converted", "dependency": "fx-rates-api", "dependencyKind": "call", "dlq": "payments.authorized.dlq" },
+      { "id": "fraud", "label": "Fraud screeners", "app": "Fraud screener", "prefix": "screener", "pool": "pool-fraud", "input": "payments.converted", "output": "payments.screened", "dependency": "risk-api", "dependencyKind": "call", "dlq": "payments.converted.dlq" },
+      { "id": "ledger", "label": "Ledger writers", "app": "Ledger writer", "prefix": "ledger", "pool": "pool-ledger", "input": "payments.screened", "output": null, "dependency": "sqlserver", "dependencyKind": "write", "dependencyPort": "in", "dlq": "payments.screened.dlq" }
     ],
-    "dlq": { "node": "payments.dlq", "replayer": "dlq-replayer", "replayTo": "payments.received", "replayPort": "replay", "outPort": "out" },
+    "dlq": { "inPort": "in", "redrivePort": "redrive", "queuePort": "redrive" },
     "queuePorts": { "in": "in", "out": "out" },
     "instance": {
       "kind": "service",

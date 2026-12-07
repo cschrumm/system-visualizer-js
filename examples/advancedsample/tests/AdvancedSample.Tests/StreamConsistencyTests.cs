@@ -15,6 +15,7 @@ public class StreamConsistencyTests(ScriptedRun run)
         Assert.True(mirror.Traversals > 10_000, $"only {mirror.Traversals} traversals");
         Assert.True(mirror.MaxDepth > 12, $"queues never overflowed their 12 slots (max {mirror.MaxDepth})");
         Assert.Contains(run.Events, e => e is PrimitiveOpEvent { Op: "clear" });
+        Assert.True(mirror.Moves > 0, "no dead letter was sent back to its queue");
         Assert.Contains(run.Events, e => e is SpeedEvent { Paused: true });
     }
 
@@ -32,7 +33,8 @@ public class StreamConsistencyTests(ScriptedRun run)
             .Where(n => (string?)n["kind"] == "queue")
             .ToDictionary(n => (string)n["id"]!, n => n["items"]!.AsArray().Count);
         foreach (var stage in snapshot.Stages) Assert.Equal(stage.Backlog, items[stage.Input]);
-        Assert.Equal(snapshot.Totals.DlqDepth + snapshot.Totals.DlqInTransit, items["payments.dlq"]);
+        foreach (var stage in snapshot.Stages) Assert.Equal(stage.DlqDepth + stage.DlqInTransit, items[stage.Dlq]);
+        Assert.Equal(snapshot.Totals.DlqDepth + snapshot.Totals.DlqInTransit, snapshot.Stages.Sum(s => items[s.Dlq]));
         Assert.True(snapshot.Stages.Sum(s => s.QueueInTransit) > 0, "nothing was in flight at the reset");
 
         var mirror = new StreamMirror(model, new SimulationOptions().Timing.DeliverySlackMs);

@@ -161,7 +161,7 @@ export function applyAdvanced(r: R) {
     r.renderer.shadowMap.type = shadowMapType(adv.shadow.type);
   }
   // compiled programs depend on the lights and the shadow setup
-  for (const m of [r.nodeMaterial, r.itemMaterial, ...r.materials.values()]) m.needsUpdate = true;
+  for (const m of [r.nodeMaterial, r.itemMaterial, ...r.itemColorMaterials.values(), ...r.materials.values()]) m.needsUpdate = true;
   applyEffects(r);
 }
 

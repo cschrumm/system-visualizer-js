@@ -585,11 +585,14 @@ export class TrafficEngine {
     this._events.emit('arrive', p);
   }
 
-  /** Fire the primitive op bound to an edge kind (e.g. publish -> enqueue) at its moment. */
+  /** Fire the primitive ops bound to an edge kind (e.g. publish -> enqueue) at their moment: `op`, then `ops`. */
   _kindOp(kindDef: EdgeKindDefinition, ev: Traversal, at: 'spawn' | 'arrive'): void {
-    if (!kindDef.op || kindDef.opAt !== at) return;
-    const target = kindDef.opTarget === 'from' ? ev.from : ev.to;
-    this._events.emit('op', { node: target, op: kindDef.op, args: ev.payload !== undefined ? [ev.payload] : [], event: ev });
+    if (kindDef.op && kindDef.opAt === at) this._fireOp(kindDef.op, kindDef.opTarget, ev);
+    for (const o of kindDef.ops ?? []) if (o.at === at) this._fireOp(o.op, o.target, ev);
+  }
+
+  _fireOp(op: string, target: 'from' | 'to' | undefined, ev: Traversal): void {
+    this._events.emit('op', { node: target === 'from' ? ev.from : ev.to, op, args: ev.payload !== undefined ? [ev.payload] : [], event: ev });
   }
 
   _heat(id: string, isError: boolean): void {

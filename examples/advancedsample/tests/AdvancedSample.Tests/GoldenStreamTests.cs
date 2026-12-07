@@ -17,9 +17,10 @@ public class GoldenStreamTests
 
     /// <summary>
     /// 40 sim seconds at 1×, cut into the 100 ms batches the session sends. The pools scale out under
-    /// the base feed; a Risk API outage from 8 s to 14 s sends payments to the DLQ; then a quiet feed
-    /// lets the pools drain and scale in (with a quicker scale-in window); the DLQ is replayed at 30 s
-    /// and purged at 37 s.
+    /// the base feed; more poison payments and fatal FX and SQL errors than the defaults, plus a Risk
+    /// API outage from 8 s to 14 s, give every stage's DLQ dead letters; then a quiet feed lets the
+    /// pools drain and scale in (with a quicker scale-in window); the DLQs send their letters back to
+    /// their queues at 30 s and are purged at 37 s.
     /// </summary>
     internal static string Record()
     {
@@ -27,6 +28,9 @@ public class GoldenStreamTests
         options.Autopilot.Enabled = false;
         options.Autoscaling.ScaleInWindowMs = 6000;
         options.Autoscaling.ScaleInIntervalMs = 2000;
+        options.Feed.PoisonRate = 0.1;
+        options.Dependencies["fx-rates-api"].FatalRate = 0.08;
+        options.Dependencies["sqlserver"].FatalRate = 0.08;
         var sim = new PipelineSimulation(TestScene.Load(), options);
         var messages = new List<string> { VizJson.Reset(1, 0, 1, false, sim.ComposeScene()) };
         for (var step = 1; step <= 400; step++)
@@ -80,8 +84,12 @@ public class GoldenStreamTests
         Assert.Contains("\"type\":\"node.add\"", stream);
         Assert.Contains("\"type\":\"node.remove\"", stream);
         Assert.Contains("\"kind\":\"retry\"", stream);
-        Assert.Contains("\"to\":\"payments.dlq\"", stream);
-        Assert.Contains("\"to\":\"dlq-replayer\"", stream);
+        foreach (var stage in TestScene.Load().Topology.Stages)
+        {
+            // every DLQ receives dead letters and sends some back to its own queue
+            Assert.Contains($"\"to\":\"{stage.Dlq}\",\"kind\":\"enqueue\"", stream);
+            Assert.Contains($"\"from\":\"{stage.Dlq}\",\"to\":\"{stage.Input}\",\"kind\":\"move\"", stream);
+        }
         Assert.Contains("\"op\":\"clear\"", stream);
         Assert.Contains("\"type\":\"sim.checkpoint\"", stream);
     }

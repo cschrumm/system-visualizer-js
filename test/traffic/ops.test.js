@@ -81,6 +81,36 @@ describe('traffic engine: primitives, modes and hooks', () => {
     advance(32);
     expect(viz.graph.nodes.get('frames').items).toEqual(['f1']);
   });
+  it('moves the head of one queue into another along a move edge (a DLQ redrive)', async () => {
+    const viz = createSystemViz(null, { clock: 'manual' });
+    await viz.load({
+      nodes: [{ id: 'orders', kind: 'queue' }, { id: 'orders.dlq', kind: 'queue', items: ['m1', 'm2'] }],
+      edges: [{ from: 'orders.dlq', to: 'orders', kind: 'move' }],
+    });
+    const { advance } = clock(viz);
+    const ops = [];
+    viz.on('op', ({ node, op, args }) => ops.push(`${op} ${node} ${args.join()}`));
+    viz.traffic.emit({ from: 'orders.dlq', to: 'orders', kind: 'move', duration: 400, payload: 'm1' });
+    advance(16);
+    // the source loses its head when the particle leaves; the target gets it on arrival
+    expect(viz.graph.nodes.get('orders.dlq').items).toEqual(['m2']);
+    expect(viz.graph.nodes.get('orders').items ?? []).toEqual([]);
+    expect(viz.traffic.particles.length).toBe(1);
+    advance(2000);
+    expect(viz.graph.nodes.get('orders').items).toEqual(['m1']);
+    expect(ops).toEqual(['dequeue orders.dlq m1', 'enqueue orders m1']);
+  });
+  it('runs both ops of a move at once in rate mode', async () => {
+    const viz = createSystemViz(null, { clock: 'manual', traffic: { mode: 'rate' } });
+    await viz.load({
+      nodes: [{ id: 'orders', kind: 'queue' }, { id: 'orders.dlq', kind: 'queue', items: ['m1'] }],
+      edges: [{ from: 'orders.dlq', to: 'orders', kind: 'move' }],
+    });
+    viz.traffic.emit({ from: 'orders.dlq', to: 'orders', kind: 'move', payload: 'm1' });
+    viz.tick(16);
+    expect(viz.graph.nodes.get('orders.dlq').items).toEqual([]);
+    expect(viz.graph.nodes.get('orders').items).toEqual(['m1']);
+  });
   it('fans out topic publishes to subscribers', async () => {
     const { viz, advance } = await setup();
     viz.traffic.emit({ from: 'api', to: 'topic', kind: 'publish', payload: 'evt' });

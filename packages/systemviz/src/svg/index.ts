@@ -179,9 +179,12 @@ function renderBody(scene: PositionedScene, theme: Theme, opts: SvgOptions, colo
     let body = `<path class="sv-shape" d="${shapePath(n)}" fill="${escapeXml(color)}" fill-opacity="${escapeXml(n.style.opacity ?? 1)}" stroke="${escapeXml(n.style.stroke ?? 'rgba(0,0,0,0.25)')}"${n.style.dash ? ' stroke-dasharray="4 3"' : ''}/>`;
     if (n.longRunning) body += `<ellipse class="sv-pulse" cx="0" cy="0" rx="${f(n.width / 2 + 6)}" ry="${f(n.height / 2 + 6)}" fill="none" stroke="${escapeXml(color)}" stroke-opacity="0.5" stroke-width="2"/>`;
     if (hasItems || n.kind === 'queue') {
+      // a node's own item color, with item labels in a contrasting ink
+      const itemFill = n.style.itemColor ?? theme.item.fill;
+      const itemText = n.style.itemColor ? labelTextColor(n.style.itemColor) : theme.text;
       for (const it of n.items ?? []) {
-        body += `<rect class="sv-item${it.ghost ? ' sv-ghost' : ''}" data-item="${escapeXml(it.id)}" x="${f(it.x - it.width / 2)}" y="${f(it.y - it.height / 2)}" width="${f(it.width)}" height="${f(it.height)}" rx="2" fill="${escapeXml(it.ghost ? 'none' : theme.item.fill)}" stroke="${escapeXml(theme.item.stroke)}" stroke-opacity="${it.ghost ? 0.35 : 0.9}"${it.ghost ? ' stroke-dasharray="2 2"' : ''}/>`;
-        if (labels && it.label && !it.ghost && it.width >= 24) body += `<text x="${f(it.x)}" y="${f(it.y + 4)}" text-anchor="middle" font-size="10" fill="${escapeXml(theme.text)}">${escapeXml(truncate(it.label, Math.floor(it.width / 6)))}</text>`;
+        body += `<rect class="sv-item${it.ghost ? ' sv-ghost' : ''}" data-item="${escapeXml(it.id)}" x="${f(it.x - it.width / 2)}" y="${f(it.y - it.height / 2)}" width="${f(it.width)}" height="${f(it.height)}" rx="2" fill="${escapeXml(it.ghost ? 'none' : itemFill)}" stroke="${escapeXml(theme.item.stroke)}" stroke-opacity="${it.ghost ? 0.35 : 0.9}"${it.ghost ? ' stroke-dasharray="2 2"' : ''}/>`;
+        if (labels && it.label && !it.ghost && it.width >= 24) body += `<text x="${f(it.x)}" y="${f(it.y + 4)}" text-anchor="middle" font-size="10" fill="${escapeXml(itemText)}">${escapeXml(truncate(it.label, Math.floor(it.width / 6)))}</text>`;
       }
       for (const it of n.items ?? []) {
         if (it.parent) {

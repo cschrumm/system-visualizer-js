@@ -52,6 +52,8 @@ export interface ResolvedNodeStyle {
   color: string;
   shape: string;
   opacity?: number;
+  /** fill of the node's items (queue slots, stack frames, tree nodes); the theme's `item.fill` when unset */
+  itemColor?: string;
   labelColor?: string;
   stroke?: string;
   dash?: boolean;

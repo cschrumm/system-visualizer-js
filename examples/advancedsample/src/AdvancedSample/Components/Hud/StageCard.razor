@@ -1,6 +1,6 @@
 @using System.Globalization
 @using AdvancedSample.Simulation
-@* One worker pool: its queue against the scale-out threshold, its instances, its rates and latencies. *@
+@* One worker pool: its queue against the scale-out threshold, its instances, its dead-letter queue, its rates and latencies. *@
 <article class="stage panel" aria-labelledby="stage-@Stage.Id">
     <header>
         <h3 id="stage-@Stage.Id">@Stage.Label</h3>
@@ -39,7 +39,24 @@
     <dl class="figures">
         <div><dt>In</dt><dd class="num">@Fmt.Rate(Stage.InPerSecond)/s</dd></div>
         <div><dt>Out</dt><dd class="num">@Fmt.Rate(Stage.OutPerSecond)/s</dd></div>
-        <div><dt>Dead-lettered</dt><dd class="num">@Fmt.Percent(Stage.FailurePercent)</dd></div>
+        <div title="@DlqTitle">
+            <dt>Dead letters</dt>
+            <dd class="num">
+                @if (Stage.DlqDepth > 0)
+                {
+                    <span class="status critical"><Icon Name="critical" />@Stage.DlqDepth</span>
+                }
+                else
+                {
+                    <span>0</span>
+                }
+                @if (Stage.DlqInTransit > 0)
+                {
+                    <span class="muted"> +@Stage.DlqInTransit</span>
+                }
+                <span class="muted"> · @Fmt.Percent(Stage.FailurePercent)</span>
+            </dd>
+        </div>
         <div><dt>Retries/min</dt><dd class="num">@Stage.RetriesLastMinute</dd></div>
         <div><dt>Work p95</dt><dd class="num">@Fmt.Ms(Stage.ProcessingP95Ms)</dd></div>
         <div><dt>@(Stage.Dependency.Kind == "write" ? "SQL" : "API") p95</dt><dd class="num">@Fmt.Ms(Stage.Dependency.LatencyP95Ms)</dd></div>
@@ -54,4 +71,10 @@
     private bool AtMax => Stage.Active >= Stage.Max && Stage.Backlog > Stage.Threshold;
     private string MeterState => AtMax ? "critical" : Stage.Backlog > Stage.Threshold ? "warning" : "";
     private string Pct(double v) => (Math.Clamp(v / Scale, 0, 1) * 100).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+
+    /// <summary>What the dead-letter figure means: the stage's own DLQ and its share of the last minute.</summary>
+    private string DlqTitle =>
+        $"{Stage.DlqDepth} waiting in {Stage.Dlq}"
+        + (Stage.DlqInTransit > 0 ? $", {Stage.DlqInTransit} on the way" : "")
+        + $"; {Fmt.Percent(Stage.FailurePercent)} of the payments this stage finished in the last minute were dead-lettered";
 }

@@ -15,6 +15,10 @@ public class SnapshotTests
         Assert.Equal(80_000, s.Now);
         Assert.Equal(s.Totals.Received, s.Totals.InPipeline + s.Totals.DlqDepth + s.Totals.DlqInTransit + s.Totals.Written + s.Totals.Purged);
         Assert.Equal(s.Totals.Instances, s.Stages.Sum(stage => stage.Instances.Count));
+        // every stage has its own DLQ; the totals add them up
+        Assert.Equal(["payments.received.dlq", "payments.authorized.dlq", "payments.converted.dlq", "payments.screened.dlq"], s.Stages.Select(stage => stage.Dlq));
+        Assert.Equal(s.Totals.DlqDepth, s.Stages.Sum(stage => stage.DlqDepth));
+        Assert.Equal(s.Totals.DlqInTransit, s.Stages.Sum(stage => stage.DlqInTransit));
         Assert.Equal(["authorize", "fx", "fraud", "ledger"], s.Stages.Select(stage => stage.Id));
         Assert.All(s.Stages, stage =>
         {

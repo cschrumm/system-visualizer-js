@@ -94,7 +94,7 @@ export function instanceEvents(scene, stageId, ordinal, color = '#94a3b8') {
     { type: 'node.add', node: { id, kind: it.kind, label: id, layer: 'ground', parent: stage.pool, width: it.width, height: it.height, depth: it.depth, ports: it.ports, style: { color } } },
     { type: 'edge.add', edge: { id: `${stage.input}->${id}`, from: stage.input, to: id, kind: 'consume', fromPort: wiring.queuePorts.out, toPort: 'in' } },
     { type: 'edge.add', edge: { id: `${id}->${stage.dependency}`, from: id, to: stage.dependency, kind: stage.dependencyKind, ...(stage.dependencyPort ? { toPort: stage.dependencyPort } : {}) } },
-    { type: 'edge.add', edge: { id: `${id}->${wiring.dlq.node}`, from: id, to: wiring.dlq.node, kind: 'enqueue', fromPort: 'dlq', toPort: stage.dlqPort } },
+    { type: 'edge.add', edge: { id: `${id}->${stage.dlq}`, from: id, to: stage.dlq, kind: 'enqueue', fromPort: 'dlq', toPort: wiring.dlq.inPort } },
     { type: 'edge.add', edge: { id: `${id}->${id}`, from: id, to: id, kind: 'retry' } },
   ];
   if (stage.output) events.splice(3, 0, { type: 'edge.add', edge: { id: `${id}->${stage.output}`, from: id, to: stage.output, kind: 'publish', fromPort: 'out', toPort: wiring.queuePorts.in } });

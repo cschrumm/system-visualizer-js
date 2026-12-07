@@ -117,6 +117,8 @@ export class ThreeRendererInstance implements RendererInstance {
   geometries: Map<string, BufferGeometry>;
   nodeMaterial: MeshLambertMaterial;
   itemMaterial: MeshLambertMaterial;
+  /** item materials for nodes with a style `itemColor`, by color (see `build.itemMaterialFor`) */
+  itemColorMaterials = new Map<string, MeshLambertMaterial>();
   ghostMaterial: MeshBasicMaterial;
   particleGeometry: SphereGeometry;
   particleMaterial: MeshBasicMaterial;
@@ -612,6 +614,8 @@ export class ThreeRendererInstance implements RendererInstance {
     this.arrowGeometry.dispose();
     this.nodeMaterial.dispose();
     this.itemMaterial.dispose();
+    for (const m of this.itemColorMaterials.values()) m.dispose();
+    this.itemColorMaterials.clear();
     this.ghostMaterial.dispose();
     this.particleMaterial.dispose();
     for (const m of this.materials.values()) m.dispose();

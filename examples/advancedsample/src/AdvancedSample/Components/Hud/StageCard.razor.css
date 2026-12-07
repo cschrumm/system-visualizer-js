@@ -17,4 +17,5 @@ h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; margin: 0; }
 .figures div { display: flex; flex-direction: column; min-width: 0; }
 dt { font-size: 10px; color: var(--text-secondary); white-space: nowrap; }
-dd { margin: 0; font-size: 12px; }
+dd { margin: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+dd .status { gap: 3px; }

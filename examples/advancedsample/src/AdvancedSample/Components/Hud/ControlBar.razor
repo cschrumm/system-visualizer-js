@@ -52,9 +52,9 @@
     </div>
 
     <div class="group" role="group" aria-label="Dead letters">
-        <span class="muted">DLQ <span class="num">@DlqDepth</span></span>
-        <button class="btn" disabled="@(DlqDepth == 0)" @onclick="() => OnReplayDlq.InvokeAsync()" title="Send the dead letters back to payments.received"><Icon Name="replay" /> Replay</button>
-        <button class="btn" disabled="@(DlqDepth == 0)" @onclick="() => OnPurgeDlq.InvokeAsync()" title="Drop the dead letters"><Icon Name="purge" /> Purge</button>
+        <span class="muted">DLQs <span class="num">@DlqDepth</span></span>
+        <button class="btn" disabled="@(DlqDepth == 0)" @onclick="() => OnReplayDlq.InvokeAsync()" title="Send each dead letter back to the queue it failed from"><Icon Name="replay" /> Replay</button>
+        <button class="btn" disabled="@(DlqDepth == 0)" @onclick="() => OnPurgeDlq.InvokeAsync()" title="Drop the dead letters of every DLQ"><Icon Name="purge" /> Purge</button>
     </div>
 
     <div class="group end" role="group" aria-label="View">

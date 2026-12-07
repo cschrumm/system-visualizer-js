@@ -23,18 +23,21 @@ public sealed record PipelineSnapshot(
     IReadOnlyList<Payment> RecentPayments,
     IReadOnlyList<EventLogEntry> Log);
 
-/// <summary>Pipeline-wide counters. Received = InPipeline + DlqDepth + DlqInTransit + Written + Purged.</summary>
+/// <summary>
+/// Pipeline-wide counters; the DLQ figures are summed over every stage's dead-letter queue.
+/// Received = InPipeline + DlqDepth + DlqInTransit + Written + Purged.
+/// </summary>
 /// <param name="Received">Payments the feed published.</param>
 /// <param name="ReceivedPerSecond">Feed throughput over the last 5 s.</param>
-/// <param name="InPipeline">In stage queues (in transit included), held by instances or being replayed.</param>
-/// <param name="InTransit">Messages flying into any queue, the DLQ included.</param>
+/// <param name="InPipeline">In stage queues (in transit included, replayed ones too) or held by instances.</param>
+/// <param name="InTransit">Messages flying into any queue, the DLQs included.</param>
 /// <param name="Written">Rows committed to the ledger.</param>
 /// <param name="WrittenPerSecond">Ledger throughput over the last 5 s.</param>
-/// <param name="DeadLettered">Messages ever sent to the DLQ (a replayed message can count again).</param>
-/// <param name="DlqDepth">Dead letters that have landed (what the trough shows).</param>
-/// <param name="DlqInTransit">Dead letters still flying to the DLQ.</param>
-/// <param name="Replayed">Messages the replayer has put back.</param>
-/// <param name="ReplayPending">Messages of the current replay not taken yet.</param>
+/// <param name="DeadLettered">Messages ever sent to a DLQ (a replayed message can count again).</param>
+/// <param name="DlqDepth">Dead letters that have landed, all DLQs (what the red columns show).</param>
+/// <param name="DlqInTransit">Dead letters still flying to a DLQ.</param>
+/// <param name="Replayed">Messages the DLQs have sent back to their queues.</param>
+/// <param name="ReplayPending">Messages of the current replays not sent back yet.</param>
 /// <param name="Purged">Dead letters removed by purges.</param>
 /// <param name="EndToEndP50Ms">Median pipeline entry to ledger commit.</param>
 /// <param name="EndToEndP95Ms">95th percentile pipeline entry to ledger commit.</param>
@@ -87,6 +90,9 @@ public sealed record ChaosSnapshot(string Preset, string Label, string Dependenc
 /// <param name="FailurePercent">Share of finished messages dead-lettered over the last minute.</param>
 /// <param name="ProcessingP50Ms">Median consume-to-publish time.</param>
 /// <param name="ProcessingP95Ms">95th percentile consume-to-publish time.</param>
+/// <param name="Dlq">The dead-letter queue of the stage's input queue.</param>
+/// <param name="DlqDepth">Dead letters landed in it (what its column shows).</param>
+/// <param name="DlqInTransit">Dead letters flying to it.</param>
 public sealed record StageSnapshot(
     string Id,
     string Label,
@@ -111,7 +117,10 @@ public sealed record StageSnapshot(
     double? ProcessingP50Ms,
     double? ProcessingP95Ms,
     DependencySnapshot Dependency,
-    StageSeries Series);
+    StageSeries Series,
+    string Dlq,
+    int DlqDepth,
+    int DlqInTransit);
 
 /// <summary>A worker instance.</summary>
 public sealed record InstanceSnapshot(string Id, int Ordinal, InstanceState State);

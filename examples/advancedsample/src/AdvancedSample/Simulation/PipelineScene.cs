@@ -55,7 +55,7 @@ public sealed class PipelineScene
         private readonly Dictionary<string, (string Kind, string Label, HashSet<string> Ports)> _nodes = [];
         private readonly Dictionary<string, string?> _groups = [];
         private readonly HashSet<string> _layers = [];
-        private readonly HashSet<string> _edges = [];
+        private readonly Dictionary<string, string> _edges = [];
 
         public TopologyReader(JsonObject root)
         {
@@ -70,7 +70,7 @@ public sealed class PipelineScene
             foreach (var layer in Objects(root["layers"]))
                 if (Text(layer["id"]) is { } id) _layers.Add(id);
             foreach (var edge in Objects(root["edges"]))
-                _edges.Add($"{Text(edge["from"])}->{Text(edge["to"])}");
+                _edges[$"{Text(edge["from"])}->{Text(edge["to"])}"] = Text(edge["kind"]) ?? "call";
         }
 
         public List<string> Errors { get; } = [];
@@ -90,11 +90,8 @@ public sealed class PipelineScene
             var stages = ReadStages(x, queuePorts, dlq);
             var instance = ReadInstance(Section(x, "instance"), queuePorts);
 
-            if (stages.Count > 0)
-            {
-                if (feed.Queue != stages[0].Input) Errors.Add($"feed.queue '{feed.Queue}' must be the first stage's input '{stages[0].Input}'.");
-                if (dlq.ReplayTo != stages[0].Input) Errors.Add($"dlq.replayTo '{dlq.ReplayTo}' must be the first stage's input '{stages[0].Input}'.");
-            }
+            if (stages.Count > 0 && feed.Queue != stages[0].Input)
+                Errors.Add($"feed.queue '{feed.Queue}' must be the first stage's input '{stages[0].Input}'.");
             return new PipelineTopology(feed, stages, dlq, queuePorts, instance);
         }
 
@@ -108,19 +105,8 @@ public sealed class PipelineScene
             return feed;
         }
 
-        private DlqTopology ReadDlq(JsonObject o)
-        {
-            var dlq = new DlqTopology(Required(o, "dlq", "node"), Required(o, "dlq", "replayer"), Required(o, "dlq", "replayTo"),
-                Required(o, "dlq", "replayPort"), Required(o, "dlq", "outPort"));
-            CheckQueue(dlq.Node, "dlq.node", null);
-            CheckPort(dlq.Node, dlq.OutPort, "dlq.outPort");
-            CheckNode(dlq.Replayer, "dlq.replayer");
-            CheckQueue(dlq.ReplayTo, "dlq.replayTo", null);
-            CheckPort(dlq.ReplayTo, dlq.ReplayPort, "dlq.replayPort");
-            CheckEdge(dlq.Node, dlq.Replayer, "dlq");
-            CheckEdge(dlq.Replayer, dlq.ReplayTo, "dlq");
-            return dlq;
-        }
+        private DlqTopology ReadDlq(JsonObject o) =>
+            new(Required(o, "dlq", "inPort"), Required(o, "dlq", "redrivePort"), Required(o, "dlq", "queuePort"));
 
         private List<StageTopology> ReadStages(JsonObject x, QueuePorts queuePorts, DlqTopology dlq)
         {
@@ -146,7 +132,7 @@ public sealed class PipelineScene
                     DependencyLabel: _nodes.TryGetValue(dependency, out var dep) ? dep.Label : dependency,
                     DependencyKind: Required(s, path, "dependencyKind"),
                     DependencyPort: Text(s["dependencyPort"]),
-                    DlqPort: Required(s, path, "dlqPort"));
+                    Dlq: Required(s, path, "dlq"));
 
                 if (stages.Any(o => o.Id == stage.Id)) Errors.Add($"{path}.id '{stage.Id}' is not unique.");
                 if (stages.Any(o => o.Prefix == stage.Prefix)) Errors.Add($"{path}.prefix '{stage.Prefix}' is not unique.");
@@ -161,10 +147,26 @@ public sealed class PipelineScene
                 CheckNode(dependency, $"{path}.dependency");
                 if (stage.DependencyKind is not ("call" or "write")) Errors.Add($"{path}.dependencyKind must be 'call' or 'write' (got '{stage.DependencyKind}').");
                 if (stage.DependencyPort is not null) CheckPort(dependency, stage.DependencyPort, $"{path}.dependencyPort");
-                CheckPort(dlq.Node, stage.DlqPort, $"{path}.dlqPort");
+                CheckDlq(stage, path, dlq, stages);
                 stages.Add(stage);
             }
+            // each queue has its own DLQ: a DLQ is never one of the queues the payments flow through
+            foreach (var (stage, i) in stages.Select((s, i) => (s, i)))
+                if (stages.Any(o => o.Input == stage.Dlq || o.Output == stage.Dlq))
+                    Errors.Add($"stages[{i}].dlq '{stage.Dlq}' is a pipeline queue: give the stage's input its own dead-letter queue.");
             return stages;
+        }
+
+        /// <summary>The stage's DLQ: a queue of its own with the shared ports, and a <c>move</c> edge back into the stage's input.</summary>
+        private void CheckDlq(StageTopology stage, string path, DlqTopology dlq, List<StageTopology> earlier)
+        {
+            if (earlier.FirstOrDefault(o => o.Dlq == stage.Dlq) is { } other)
+                Errors.Add($"{path}.dlq '{stage.Dlq}' is already the DLQ of stage '{other.Id}': each queue needs its own.");
+            CheckQueue(stage.Dlq, $"{path}.dlq", null);
+            CheckPort(stage.Dlq, dlq.InPort, $"{path}.dlq (dlq.inPort)");
+            CheckPort(stage.Dlq, dlq.RedrivePort, $"{path}.dlq (dlq.redrivePort)");
+            CheckPort(stage.Input, dlq.QueuePort, $"{path}.input (dlq.queuePort)");
+            CheckEdge(stage.Dlq, stage.Input, $"{path}.dlq", "move");
         }
 
         private InstanceTemplate ReadInstance(JsonObject o, QueuePorts queuePorts)
@@ -230,10 +232,11 @@ public sealed class PipelineScene
             if (!node.Ports.Contains(port)) Errors.Add($"{path} '{port}' is not a port of '{nodeId}'.");
         }
 
-        private void CheckEdge(string from, string to, string path)
+        private void CheckEdge(string from, string to, string path, string? kind = null)
         {
-            if (from.Length > 0 && to.Length > 0 && !_edges.Contains($"{from}->{to}"))
-                Errors.Add($"{path}: the scene has no edge '{from}->{to}'.");
+            if (from.Length == 0 || to.Length == 0) return;
+            if (!_edges.TryGetValue($"{from}->{to}", out var actual)) Errors.Add($"{path}: the scene has no edge '{from}->{to}'.");
+            else if (kind is not null && actual != kind) Errors.Add($"{path}: the edge '{from}->{to}' must be a '{kind}' edge (got '{actual}').");
         }
 
         private static IEnumerable<JsonObject> Objects(JsonNode? node) => (node as JsonArray ?? []).OfType<JsonObject>();

@@ -6,7 +6,8 @@ namespace AdvancedSample.Tests;
 /// A small C# mirror of what systemviz does with the wire stream: edges by id (<c>{from}->{to}</c>),
 /// a reply travelling back along its call or write edge, <c>node.remove</c> dropping incident edges,
 /// queue items enqueued when a publish/enqueue particle lands (t + duration, on the 0.1 ms grid) and
-/// dequeued when a consume particle starts. It records every inconsistency instead of throwing.
+/// dequeued when a consume particle starts; a move (a DLQ sending a message back) does both. It
+/// records every inconsistency instead of throwing.
 /// </summary>
 internal sealed class StreamMirror
 {
@@ -44,6 +45,9 @@ internal sealed class StreamMirror
     public int Traversals { get; private set; }
 
     public int Consumes { get; private set; }
+
+    /// <summary>Move hops: dead letters sent back from a DLQ to its queue.</summary>
+    public int Moves { get; private set; }
 
     public int Checkpoints { get; private set; }
 
@@ -104,12 +108,13 @@ internal sealed class StreamMirror
         }
         _inFlight.Add((id, landing));
 
-        if (kind is "publish" or "enqueue" && _queues.ContainsKey(to))
+        if (kind is "publish" or "enqueue" or "move" && _queues.ContainsKey(to))
             _landings.Enqueue((to, payload, landing), (landing, _seq++));
 
-        if (kind == "consume" && _queues.TryGetValue(from, out var queue))
+        if (kind is "consume" or "move" && _queues.TryGetValue(from, out var queue))
         {
-            Consumes++;
+            if (kind == "move") Moves++;
+            else Consumes++;
             if (queue.First is not { } head)
             {
                 Problem("empty", $"consume of {payload} from empty {from} at {t}");

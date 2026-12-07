@@ -50,6 +50,18 @@ export interface EdgeKindDefinition {
   /** primitive op to trigger ('enqueue', 'dequeue', 'push', 'pop', ...) */
   op?: string;
   opTarget?: 'from' | 'to';
+  /** more primitive ops, for kinds that act on both ends (`move`: dequeue at spawn, enqueue on arrival); they run after `op` */
+  ops?: EdgeKindOp[];
+}
+
+/** A primitive op an edge kind runs on one end of the edge, when its particle spawns or arrives. */
+export interface EdgeKindOp {
+  /** primitive op to trigger ('enqueue', 'dequeue', 'push', 'pop', ...) */
+  op: string;
+  /** when it fires */
+  at: 'spawn' | 'arrive';
+  /** the node it runs on */
+  target: 'from' | 'to';
 }
 
 export type SourceFactory = (sink: Sink, spec: any) => () => void;
@@ -213,6 +225,8 @@ export const builtinEdgeKinds: EdgeKindDefinition[] = [
   { kind: 'dequeue', arrow: true, op: 'dequeue', opAt: 'spawn', opTarget: 'from' },
   { kind: 'push', arrow: true, op: 'push', opAt: 'arrive', opTarget: 'to' },
   { kind: 'pop', arrow: true, op: 'pop', opAt: 'spawn', opTarget: 'from' },
+  // a redrive or transfer between queues: the source loses its head when the particle leaves, the target gets it on arrival
+  { kind: 'move', arrow: true, dash: true, ops: [{ op: 'dequeue', at: 'spawn', target: 'from' }, { op: 'enqueue', at: 'arrive', target: 'to' }] },
   { kind: 'error', arrow: true, dash: true },
   { kind: 'retry', arrow: true, dash: true, speed: 0.8 },
   { kind: 'read', arrow: true },

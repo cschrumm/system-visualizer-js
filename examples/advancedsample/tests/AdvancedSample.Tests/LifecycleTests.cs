@@ -69,7 +69,7 @@ public class LifecycleTests(ScriptedRun run)
 
             Assert.Equal(("consume", "out", "in"), Edge(edges[$"{stage.Input}->{id}"]));
             Assert.Equal((stage.DependencyKind, null, stage.DependencyPort), Edge(edges[$"{id}->{stage.Dependency}"]));
-            Assert.Equal(("enqueue", "dlq", stage.DlqPort), Edge(edges[$"{id}->payments.dlq"]));
+            Assert.Equal(("enqueue", "dlq", "in"), Edge(edges[$"{id}->{stage.Dlq}"]));
             Assert.Equal(("retry", null, null), Edge(edges[$"{id}->{id}"]));
             if (stage.Output is { } output) Assert.Equal(("publish", "out", "in"), Edge(edges[$"{id}->{output}"]));
             else Assert.DoesNotContain(edges.Keys, e => e.StartsWith($"{id}->payments.", StringComparison.Ordinal) && !e.EndsWith(".dlq", StringComparison.Ordinal));

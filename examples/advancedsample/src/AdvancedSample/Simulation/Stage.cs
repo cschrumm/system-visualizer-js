@@ -4,7 +4,7 @@ namespace AdvancedSample.Simulation;
 /// One pipeline stage: a pool of worker instances between an input queue and the next queue (or,
 /// for the last stage, the ledger). A message goes consume → process → call → reply → publish.
 /// Transient errors and timeouts loop through a retry with exponential backoff; fatal errors,
-/// poison messages and exhausted retries go to the DLQ. On the 1 s tick the stage finishes
+/// poison messages and exhausted retries go to the input queue's own DLQ. On the 1 s tick the stage finishes
 /// warm-ups, removes drained instances and applies its autoscaler.
 /// </summary>
 internal sealed class Stage
@@ -49,6 +49,9 @@ internal sealed class Stage
     public StageOptions Options => _options;
 
     public MessageQueue Input { get; }
+
+    /// <summary>The dead-letter queue of <see cref="Input"/>, where this stage's failures go.</summary>
+    public MessageQueue Dlq => _dlq;
 
     public ExternalDependency Dependency { get; }
 
@@ -309,14 +312,14 @@ internal sealed class Stage
             _template.Width, _template.Height, _template.Depth, _template.Ports, new VizStyle(color), running);
     }
 
-    /// <summary>The edges of <paramref name="worker"/>: consume, call or write, publish (not on the last stage), enqueue to the DLQ and the retry loop.</summary>
+    /// <summary>The edges of <paramref name="worker"/>: consume, call or write, publish (not on the last stage), enqueue to the stage's DLQ and the retry loop.</summary>
     public IEnumerable<VizEdge> EdgesFor(WorkerInstance worker)
     {
         var queuePorts = _ctx.Topology.QueuePorts;
         yield return Edge(Topology.Input, worker.Id, "consume", queuePorts.Out, _template.InPort);
         yield return Edge(worker.Id, Topology.Dependency, Topology.DependencyKind, null, Topology.DependencyPort);
         if (_output is not null) yield return Edge(worker.Id, _output.Id, "publish", _template.OutPort, queuePorts.In);
-        yield return Edge(worker.Id, _dlq.Id, "enqueue", _template.DlqPort, Topology.DlqPort);
+        yield return Edge(worker.Id, _dlq.Id, "enqueue", _template.DlqPort, _ctx.Topology.Dlq.InPort);
         yield return Edge(worker.Id, worker.Id, "retry", null, null);
     }
 

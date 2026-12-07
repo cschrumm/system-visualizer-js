@@ -20,7 +20,7 @@ public sealed class SimulationOptions
     /// <summary>The pool autoscaler shared by all stages.</summary>
     public AutoscalingOptions Autoscaling { get; set; } = new();
 
-    /// <summary>The dead-letter replayer.</summary>
+    /// <summary>How the dead-letter queues send their messages back.</summary>
     public DlqOptions Dlq { get; set; } = new();
 
     /// <summary>The demo script that runs while nobody touches the controls.</summary>
@@ -100,7 +100,7 @@ public sealed class SimulationOptions
             if (preset.LatencyFactor <= 0) errors.Add($"Chaos:{name}:LatencyFactor must be positive.");
         }
         if (!Chaos.ContainsKey(Autopilot.OutagePreset)) errors.Add($"Autopilot:OutagePreset '{Autopilot.OutagePreset}' is not a chaos preset.");
-        foreach (var (name, range) in Timing.Ranges().Append(("Dlq:Consume", Dlq.Consume)).Append(("Dlq:Publish", Dlq.Publish)))
+        foreach (var (name, range) in Timing.Ranges().Append(("Dlq:Redrive", Dlq.Redrive)))
             if (range.MinMs <= 0 || range.MaxMs < range.MinMs) errors.Add($"{name} needs 0 < MinMs <= MaxMs.");
         if (Timing.MaxAttempts < 1) errors.Add("Timing:MaxAttempts must be at least 1.");
         if (Feed.MaxRate <= 0 || Feed.BaseRate < 0) errors.Add("Feed rates must be non-negative and MaxRate positive.");
@@ -221,17 +221,14 @@ public sealed class AutoscalingOptions
     public double RemovalGraceMs { get; set; } = 250;
 }
 
-/// <summary>The dead-letter replayer.</summary>
+/// <summary>How the dead-letter queues send their messages back (each DLQ into the queue it belongs to).</summary>
 public sealed class DlqOptions
 {
-    /// <summary>Dead letters taken off the queue per second during a replay.</summary>
+    /// <summary>Dead letters each DLQ sends back per second during a replay.</summary>
     public double ReplayPerSecond { get; set; } = 5;
 
-    /// <summary>DLQ → replayer.</summary>
-    public DurationRange Consume { get; set; } = new(300, 380);
-
-    /// <summary>Replayer → first queue.</summary>
-    public DurationRange Publish { get; set; } = new(380, 460);
+    /// <summary>DLQ → its queue (one <c>move</c> hop).</summary>
+    public DurationRange Redrive { get; set; } = new(420, 500);
 }
 
 /// <summary>The autopilot cycle: Normal → Black Friday surge → outage → Recovery.</summary>

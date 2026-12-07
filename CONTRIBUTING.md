@@ -18,6 +18,14 @@ have the right to submit it under the Apache-2.0 license.
    import the public specifiers (`systemviz`, `systemviz/dsl`, `@systemviz/layout-elk`,
    ...), which `vitest.config.js` maps to the sources; shared fixtures are in
    `test/helpers/`. The FastAPI example has its own pytest suite (`pnpm test:py`).
+   The Blazor example (`examples/advancedsample`, .NET 11 SDK) has an xUnit
+   suite (`pnpm test:dotnet`); CI also builds it with
+   `dotnet build AdvancedSample.slnx -c Release -warnaserror`. When you change
+   its simulation on purpose, regenerate the recorded stream with
+   `UPDATE_GOLDEN=1 dotnet test` in `examples/advancedsample` and commit
+   `tests/AdvancedSample.Tests/Fixtures/advanced-stream.golden.json.gz`; the root
+   test `test/scenario/advanced-example.test.js` replays it through the page's
+   playout. Its scene, `Data/pipeline.json`, must stay valid in strict mode.
 4. Add a changeset (`pnpm changeset`) describing the user-facing change.
 5. Open a pull request.
 

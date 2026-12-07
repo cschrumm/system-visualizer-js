@@ -13,11 +13,11 @@ public sealed class PipelineSimulation
     private readonly PipelineScene _scene;
     private readonly SimulationContext _ctx;
     private readonly List<MessageQueue> _queues;
-    private readonly MessageQueue _dlq;
     private readonly Dictionary<string, ExternalDependency> _dependencies;
     private readonly List<Stage> _stages;
     private readonly PaymentFeed _feed;
-    private readonly DlqReplayer _replayer;
+    /// <summary>One per stage, in stage order: the stage's DLQ and the way back into its input queue.</summary>
+    private readonly List<DlqRedrive> _redrives;
     private readonly Autopilot _autopilot;
     private readonly List<string> _activeChaos = [];
     private string? _autopilotChaos;
@@ -38,14 +38,13 @@ public sealed class PipelineSimulation
         _ctx = new SimulationContext(options, topology);
         _queues = [.. topology.Queues.Select(id => new MessageQueue(id, _ctx.Scheduler, options.Timing.DeliverySlackMs))];
         var queues = _queues.ToDictionary(q => q.Id);
-        _dlq = queues[topology.Dlq.Node];
         _dependencies = topology.Stages
             .DistinctBy(s => s.Dependency)
             .ToDictionary(s => s.Dependency, s => new ExternalDependency(
                 s.Dependency, s.DependencyLabel, options.DependencyFor(s.Dependency), options.Timing, _ctx.Fx, _ctx.Random($"dependency:{s.Dependency}")));
-        _stages = [.. topology.Stages.Select(s => new Stage(_ctx, s, queues[s.Input], s.Output is null ? null : queues[s.Output], _dlq, _dependencies[s.Dependency]))];
+        _stages = [.. topology.Stages.Select(s => new Stage(_ctx, s, queues[s.Input], s.Output is null ? null : queues[s.Output], queues[s.Dlq], _dependencies[s.Dependency]))];
         _feed = new PaymentFeed(_ctx, queues[topology.Feed.Queue]);
-        _replayer = new DlqReplayer(_ctx, _dlq, queues[topology.Dlq.ReplayTo]);
+        _redrives = [.. topology.Stages.Select(s => new DlqRedrive(_ctx, queues[s.Dlq], queues[s.Input]))];
         _autopilot = new Autopilot(options.Autopilot, options.Chaos[options.Autopilot.OutagePreset].Label);
         _ctx.Scheduler.At(SimTime.Second, Tick, SchedulePhase.Tick);
     }
@@ -95,21 +94,28 @@ public sealed class PipelineSimulation
         ApplyChaos(preset, on);
     }
 
-    /// <summary>Replays every dead letter that has landed, oldest first, at the replayer's pace.</summary>
+    /// <summary>
+    /// Sends every dead letter that has landed back into the queue it failed from: each DLQ replays
+    /// its own messages, oldest first, at its own pace.
+    /// </summary>
     public void ReplayDlq()
     {
-        var count = _replayer.Replay();
-        Log(EventSeverity.Info, count > 0 ? $"Replaying {count} dead letters" : "Nothing to replay");
+        var count = _redrives.Sum(r => r.Replay());
+        Log(EventSeverity.Info, count > 0 ? $"Replaying {count} dead letters into their queues" : "Nothing to replay");
     }
 
-    /// <summary>Removes the dead letters that have landed; ones still in flight land afterwards.</summary>
+    /// <summary>Removes the dead letters that have landed in every DLQ; ones still in flight land afterwards.</summary>
     public void PurgeDlq()
     {
         var now = _ctx.Now;
-        var removed = _dlq.RemoveArrived(now);
+        var removed = 0;
+        foreach (var redrive in _redrives)
+        {
+            removed += redrive.Dlq.RemoveArrived(now);
+            redrive.Cancel();
+            _ctx.Emit(new PrimitiveOpEvent(now, redrive.Dlq.Id, "clear"));
+        }
         _purged += removed;
-        _replayer.Cancel();
-        _ctx.Emit(new PrimitiveOpEvent(now, _dlq.Id, "clear"));
         Log(EventSeverity.Info, $"Purged {removed} dead letters");
     }
 
@@ -145,7 +151,7 @@ public sealed class PipelineSimulation
     public ConservationReport Conservation() => new(
         Produced: _feed.Produced,
         Queued: _queues.Sum(q => (long)q.Count),
-        InProcess: _stages.Sum(s => s.InProcess) + _replayer.InFlight,
+        InProcess: _stages.Sum(s => s.InProcess),
         Written: _ctx.Ledger.Rows,
         Purged: _purged);
 
@@ -158,15 +164,15 @@ public sealed class PipelineSimulation
         var totals = new PipelineTotals(
             Received: _feed.Produced,
             ReceivedPerSecond: metrics.Received.PerSecond(now),
-            InPipeline: _queues.Where(q => q != _dlq).Sum(q => (long)q.Count) + _stages.Sum(s => s.InProcess) + _replayer.InFlight,
+            InPipeline: _queues.Where(q => _redrives.All(r => r.Dlq != q)).Sum(q => (long)q.Count) + _stages.Sum(s => s.InProcess),
             InTransit: _queues.Sum(q => q.CountInTransit(now)),
             Written: ledger.Rows,
             WrittenPerSecond: metrics.Written.PerSecond(now),
             DeadLettered: metrics.DeadLettered.Total,
-            DlqDepth: _dlq.CountArrived(now),
-            DlqInTransit: _dlq.CountInTransit(now),
-            Replayed: _replayer.Replayed,
-            ReplayPending: _replayer.Pending,
+            DlqDepth: _redrives.Sum(r => r.Dlq.CountArrived(now)),
+            DlqInTransit: _redrives.Sum(r => r.Dlq.CountInTransit(now)),
+            Replayed: _redrives.Sum(r => r.Replayed),
+            ReplayPending: _redrives.Sum(r => r.Pending),
             Purged: _purged,
             EndToEndP50Ms: metrics.EndToEnd.Percentile(0.50),
             EndToEndP95Ms: metrics.EndToEnd.Percentile(0.95),
@@ -274,6 +280,9 @@ public sealed class PipelineSimulation
             ProcessingP95Ms: m.Processing.Percentile(0.95),
             Dependency: new DependencySnapshot(stage.Dependency.Id, stage.Dependency.Label, t.DependencyKind, stage.Dependency.Degraded,
                 m.DependencyLatency.Percentile(0.50), m.DependencyLatency.Percentile(0.95)),
-            Series: new StageSeries(m.In.LastMinute(now), m.Out.LastMinute(now), m.Errors.LastMinute(now), m.Retries.LastMinute(now)));
+            Series: new StageSeries(m.In.LastMinute(now), m.Out.LastMinute(now), m.Errors.LastMinute(now), m.Retries.LastMinute(now)),
+            Dlq: stage.Dlq.Id,
+            DlqDepth: stage.Dlq.CountArrived(now),
+            DlqInTransit: stage.Dlq.CountInTransit(now));
     }
 }

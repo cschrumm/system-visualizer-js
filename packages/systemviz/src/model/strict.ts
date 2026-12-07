@@ -22,7 +22,7 @@ export interface StrictRegistry {
  * keeps the lists in step with the registry.
  */
 export const BUILTIN_NODE_KINDS: readonly string[] = ['service', 'database', 'cache', 'client', 'external', 'gateway', 'function', 'storage', 'generic', 'stack', 'queue', 'topic', 'bus', 'tree', 'box'];
-export const BUILTIN_EDGE_KINDS: readonly string[] = ['call', 'reply', 'publish', 'consume', 'enqueue', 'dequeue', 'push', 'pop', 'error', 'retry', 'read', 'write', 'stream', 'generic'];
+export const BUILTIN_EDGE_KINDS: readonly string[] = ['call', 'reply', 'publish', 'consume', 'enqueue', 'dequeue', 'push', 'pop', 'move', 'error', 'retry', 'read', 'write', 'stream', 'generic'];
 
 /** Extra node properties of the built-in kinds (their `schema` keys beyond the common node properties). */
 export const BUILTIN_KIND_PROPERTIES: Readonly<Record<string, readonly string[]>> = {

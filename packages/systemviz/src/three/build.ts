@@ -213,9 +213,17 @@ export function buildItems(r: R, scene: PositionedScene) {
   const items: { n: PositionedNode, it: PositionedItem }[] = [];
   for (const n of scene.nodes) for (const it of n.items ?? []) items.push({ n, it });
   if (items.length) {
-    const solid = items.filter((x) => !x.it.ghost);
-    const ghosts = items.filter((x) => x.it.ghost);
-    const sets: [typeof items, Material][] = [[solid, r.itemMaterial], [ghosts, r.ghostMaterial]];
+    // one mesh per material: the theme's item color first, then each node `itemColor`, then the ghost slots
+    const solid = new Map<Material, typeof items>([[r.itemMaterial, []]]);
+    for (const x of items) {
+      if (x.it.ghost) continue;
+      const material = itemMaterialFor(r, x.n.style.itemColor);
+      let list = solid.get(material);
+      if (!list) solid.set(material, (list = []));
+      list.push(x);
+    }
+    const sets: [typeof items, Material][] = [...solid].map(([material, list]): [typeof items, Material] => [list, material]);
+    sets.push([items.filter((x) => x.it.ghost), r.ghostMaterial]);
     for (const [list, material] of sets) {
       if (!list.length) continue;
       const mesh = new InstancedMesh(r.geometries.get('box')!, material, list.length);
@@ -270,6 +278,22 @@ export function buildItems(r: R, scene: PositionedScene) {
     }
   }
   syncBadges(r, scene);
+}
+
+/**
+ * The material for items of a node with this `itemColor`: the shared item
+ * material when there is none, else one cached per color (disposed with the renderer).
+ */
+export function itemMaterialFor(r: R, color: string | undefined): Material {
+  if (!color) return r.itemMaterial;
+  let material = r.itemColorMaterials.get(color);
+  if (!material) {
+    material = r.itemMaterial.clone();
+    material.color.set(color);
+    material.userData = { itemColor: color };
+    r.itemColorMaterials.set(color, material);
+  }
+  return material;
 }
 
 /**
@@ -469,21 +493,25 @@ export function itemTransform(r: R, n: PositionedNode, it: PositionedItem): Item
   return { p, s: new Vector3(it.width, d, it.height) };
 }
 
+/** An item box's transform, whether it is a ghost slot, and its material (the item color). */
+export type ItemState = ItemTransform & { ghost: boolean, material: Material };
+
 /**
  * Current transform of every item box, by {@link itemKey}: the starting point
  * of the next transition. Ghost slots are marked so removed items can fade.
  */
-export function itemSnapshot(r: R): Map<string, ItemTransform & { ghost: boolean }> {
-  const out = new Map<string, ItemTransform & { ghost: boolean }>();
+export function itemSnapshot(r: R): Map<string, ItemState> {
+  const out = new Map<string, ItemState>();
   // read back from the meshes, so a change mid-transition starts where the boxes are
   for (const { mesh, keys, ghost, leaving } of r.itemMeshes) {
     if (leaving) continue;
+    const material = mesh.material as Material;
     keys.forEach((k, i) => {
       mesh.getMatrixAt(i, r._tmpMatrix);
       const p = new Vector3();
       const s = new Vector3();
       r._tmpMatrix.decompose(p, r._tmpQuat, s);
-      out.set(k, { p, s, ghost });
+      out.set(k, { p, s, ghost, material });
     });
   }
   return out;
@@ -491,29 +519,40 @@ export function itemSnapshot(r: R): Map<string, ItemTransform & { ghost: boolean
 
 /**
  * Items that were in the previous scene but are gone from this one (popped,
- * dequeued, removed): kept in their own mesh so a transition can shrink them away.
+ * dequeued, removed): kept in their own meshes, one per item color, so a
+ * transition can shrink them away.
  */
-export function addLeavingItems(r: R, prev: Map<string, ItemTransform & { ghost: boolean }>) {
+export function addLeavingItems(r: R, prev: Map<string, ItemState>) {
   const present = new Set<string>();
   for (const { keys } of r.itemMeshes) for (const k of keys) present.add(k);
-  const gone = [...prev].filter(([k, t]) => !present.has(k) && !t.ghost);
-  if (!gone.length) return;
-  const mesh = new InstancedMesh(r.geometries.get('box')!, r.itemMaterial, gone.length);
-  mesh.frustumCulled = false;
-  mesh.userData = { type: 'items', entries: [] };
-  const keys: string[] = [];
-  const targets: ItemTransform[] = [];
-  gone.forEach(([k, t], i) => {
-    r._tmpMatrix.compose(t.p, r._tmpQuat.identity(), t.s);
-    mesh.setMatrixAt(i, r._tmpMatrix);
-    keys.push(k);
-    targets.push({ p: t.p, s: t.s });
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  r.root.add(mesh);
-  r.disposables.push(mesh);
-  // shrinks away on its own clock (tweenLeaving), so later item updates don't cut it short
-  r.itemMeshes.push({ mesh, keys, targets, ghost: false, leaving: true, start: -1, duration: r.options.transition });
+  const byMaterial = new Map<Material, [string, ItemState][]>();
+  for (const entry of prev) {
+    const [k, t] = entry;
+    if (present.has(k) || t.ghost) continue;
+    // a material the renderer no longer keeps (a disposed per-mesh one) falls back to the shared item color
+    const material = isShared(r, t.material) ? t.material : r.itemMaterial;
+    let list = byMaterial.get(material);
+    if (!list) byMaterial.set(material, (list = []));
+    list.push(entry);
+  }
+  for (const [material, gone] of byMaterial) {
+    const mesh = new InstancedMesh(r.geometries.get('box')!, material, gone.length);
+    mesh.frustumCulled = false;
+    mesh.userData = { type: 'items', entries: [] };
+    const keys: string[] = [];
+    const targets: ItemTransform[] = [];
+    gone.forEach(([k, t], i) => {
+      r._tmpMatrix.compose(t.p, r._tmpQuat.identity(), t.s);
+      mesh.setMatrixAt(i, r._tmpMatrix);
+      keys.push(k);
+      targets.push({ p: t.p, s: t.s });
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    r.root.add(mesh);
+    r.disposables.push(mesh);
+    // shrinks away on its own clock (tweenLeaving), so later item updates don't cut it short
+    r.itemMeshes.push({ mesh, keys, targets, ghost: false, leaving: true, start: -1, duration: r.options.transition });
+  }
 }
 
 /**
@@ -586,7 +625,8 @@ export function isUpright(r: R, n: PositionedNode) {
  * @param m  materials owned by the renderer, not by one mesh
  */
 export function isShared(r: R, m: Material) {
-  return m === r.nodeMaterial || m === r.itemMaterial || m === r.ghostMaterial || r.materials.get(m.name) === m;
+  return m === r.nodeMaterial || m === r.itemMaterial || m === r.ghostMaterial || r.materials.get(m.name) === m
+    || r.itemColorMaterials.get(m.userData?.itemColor) === m;
 }
 
 /**

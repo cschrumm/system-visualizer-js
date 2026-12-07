@@ -1,6 +1,6 @@
 {
   "name": "@systemviz/adapter-otel",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Maps OpenTelemetry spans (OTLP JSON) to systemviz traversals, including producer/consumer queue dwell time.",
   "license": "Apache-2.0",
   "type": "module",

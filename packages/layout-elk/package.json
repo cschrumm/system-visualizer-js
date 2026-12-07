@@ -1,6 +1,6 @@
 {
   "name": "@systemviz/layout-elk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Eclipse Layout Kernel (elkjs) adapter for systemviz: layered layout with orthogonal routing, ports and hierarchy, run in a Web Worker. elkjs is an optional peer dependency (EPL-2.0) and is never bundled.",
   "license": "Apache-2.0",
   "type": "module",

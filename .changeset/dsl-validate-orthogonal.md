@@ -1,5 +1,0 @@
----
-"systemviz": minor
----
-
-Add `validate()` to `systemviz/dsl` (and the `SystemViz` global): it checks DSL text, JSON text or a model object and returns `{ valid, errors, model, format }`, with `line`/`column` for DSL syntax errors and a model path for everything else. The `advanced` block now accepts every three.js light (`RectAreaLight` and `LightProbe` added) and every mesh material (`BasicMaterial`, `LambertMaterial`, `StandardMaterial`, `ToonMaterial`, `MatcapMaterial`, `DepthMaterial`, `DistanceMaterial`, `ShadowMaterial` added), written as the short name or the three.js class name. `validateModel()` checks each setting against the class's scalar properties (colors, numbers, booleans, enums such as `side=double`) and rejects texture properties and non-mesh materials; it now also reports unknown settings, which were silently ignored before. New node option `orthogonal` (DSL flag `orthogonal`) makes queues and stacks stand upright on their layer plane under the perspective camera.

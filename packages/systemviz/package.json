@@ -1,6 +1,6 @@
 {
   "name": "systemviz",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Framework-agnostic 3D/2.5D system-flow visualization on three.js: DSL + JSON model, layered and orthogonal layouts, animated traffic, queues, stacks and trees.",
   "license": "Apache-2.0",
   "type": "module",

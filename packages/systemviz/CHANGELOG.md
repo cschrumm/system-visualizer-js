@@ -1,5 +1,11 @@
 # systemviz
 
+## 0.3.0
+
+### Minor Changes
+
+- The npm package page now shows a screenshot of the Blazor payments-pipeline example.
+
 ## 0.2.0
 
 ### Minor Changes

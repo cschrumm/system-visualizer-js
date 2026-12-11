@@ -1,5 +1,16 @@
 # @systemviz/adapter-otel
 
+## 0.3.0
+
+### Minor Changes
+
+- The npm package page now shows a screenshot of the Blazor payments-pipeline example.
+
+### Patch Changes
+
+- Updated dependencies
+  - systemviz@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes

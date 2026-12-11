@@ -8,7 +8,7 @@
  *   - `systemviz/element`  `<system-viz>` custom element
  *   - `systemviz/adapters` input adapters (also exported here)
  */
-export const version = '0.2.0';
+export const version = '0.3.0';
 
 export * from './types.js';
 

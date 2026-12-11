@@ -1,6 +1,6 @@
 {
   "name": "@systemviz/layout-dagre",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "dagre layout adapter for systemviz (hierarchical layout, MIT engine).",
   "license": "Apache-2.0",
   "type": "module",

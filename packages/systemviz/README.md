@@ -6,6 +6,10 @@ planes with hierarchical and orthogonal routing, and animate the traffic flowing
 through it: calls, replies, messages, queues, stacks, trees and long-running
 services. Push events in from your application or pull them from an endpoint.
 
+![The Blazor Server example: a simulated card-payments pipeline in 3D during a Black Friday surge. Four queues with autoscaling worker pools between them call external APIs and write to SQL Server; red dead letters stack up in a DLQ in front of each queue; a live HUD shows the stages, throughput, activity and ledger.](https://raw.githubusercontent.com/cschrumm/system-visualizer-js/main/docs/images/advanced-sample.jpg)
+
+*The [Blazor Server example](https://github.com/cschrumm/system-visualizer-js/tree/main/examples/advancedsample): a simulated card-payments pipeline.*
+
 - Zero runtime dependencies in the core; `three` is an optional peer dependency
   (only needed for the WebGL renderer). Apache-2.0.
 - JSON model (with a published JSON Schema) and a DSL that compiles to it.
